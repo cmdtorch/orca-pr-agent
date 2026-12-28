@@ -13,4 +13,19 @@ memory/
 bot.json
 # Only for a server where Orca runs the bot
 SOUL.md
-.claude/
+# sdd-kit disabled: .claude/
+
+# >>> sdd-kit >>>
+# openspec/, the shared parts of .claude/ and the OpenSpec skills are versioned (sdd-kit D6)
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+!.claude/commands/
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/openspec
+!.claude/skills/openspec-*
+.claude/settings.local.json
+.claude/tdd-guard/
+.claude/worktrees/
+# <<< sdd-kit <<<
