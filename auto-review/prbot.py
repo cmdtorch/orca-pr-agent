@@ -470,7 +470,8 @@ def checkout(number):
     pr = json.loads(run("gh", "pr", "view", str(number), "-R", REPO, "--json", fields))
     s = load().get(str(number), {})
     attempts = s.get("attempts", 0) if s.get("try_head") == pr["headRefOid"] else 0
-    update(number, status="reviewing", try_head=pr["headRefOid"], attempts=attempts + 1)
+    # `head` is known again after the fetch: until then a status must not go to the commit of the last review.
+    update(number, status="reviewing", try_head=pr["headRefOid"], attempts=attempts + 1, head=None)
     if not (CLONE / ".git").exists():
         git("clone", "--quiet", "--no-checkout", f"https://github.com/{REPO}.git", str(CLONE), cwd=DATA)
     git("fetch", "--quiet", "origin", f"+refs/pull/{number}/head:refs/prs/{number}",
@@ -770,7 +771,8 @@ def finish(number, url):
     s = load()[str(number)]
     git("update-ref", f"refs/reviewed/{number}", s["head"])  # keeps the commit for the next comparison
     update(number, status="done", url=url, reviewed=s["head"], reviewed_patch_id=s["patch_id"],
-           review=s.get("draft") or s.get("review"), draft=None, posting=None, error=None)
+           review=s.get("draft") or s.get("review"), draft=None, posting=None, error=None,
+           attempts=0)  # a later failure is not one more attempt on this commit
     if s.get("approval") or s.get("own_clean"):
         set_label(number, True)
     if review := s.get("draft") or s.get("review"):  # also for a head that got no new review: its status is the old verdict
