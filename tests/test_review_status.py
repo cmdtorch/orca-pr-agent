@@ -1,4 +1,7 @@
 """Tests of the specification `review-status`: the commit status `pr-review`."""
+import os
+from unittest import mock
+
 from tests.support import BotCase, Status, answer, finding
 
 # The settings that decide the status, with the values they have in config.json in these tests.
@@ -163,6 +166,45 @@ class FailedReviewTest(StatusCase):
         self.assertEqual(self.pr.statuses, [PENDING] * 2)
         self.attempt(3)
         self.assertEqual(self.pr.statuses, [PENDING] * 3 + [Status("pr-review", "error", "The review failed", "")])
+
+    def push(self):
+        """A new commit whose quiet time is over. Returns the commit before it."""
+        old = self.pr.head
+        self.pr.commit({"app.py": "print('bye')\n"})
+        self.bot.command("tick")
+        self.bot.clock.advance(60 * MINUTE)
+        return old
+
+    # @scenario review-status :: Third attempt fails
+    def test_third_attempt_fails_before_the_new_commit_is_fetched(self):
+        self.bot.reviewer.error = None
+        self.bot.command("work")
+        verdict = list(self.pr.statuses)
+        self.assertEqual([s.state for s in verdict], ["pending", "success"])
+        old = self.push()
+        with mock.patch.dict(os.environ, GIT_ALLOW_PROTOCOL="none"):  # `git fetch` fails
+            for _ in range(3):
+                self.assertEqual(self.pr.statuses, [])
+                self.bot.command("work")
+        self.assertEqual(self.pr.statuses, [Status("pr-review", "error", "The review failed", "")])
+        self.assertEqual(self.bot.github.statuses[old], verdict)
+
+    # @scenario review-status :: Third attempt fails
+    def test_attempts_of_the_old_commit_do_not_count_for_the_new_one(self):
+        self.attempt(1)
+        self.attempt(2)
+        self.bot.reviewer.error = None
+        self.bot.command("work")  # the third attempt succeeds
+        verdict = list(self.pr.statuses)
+        self.assertEqual(verdict[-1].state, "success")
+        old = self.push()
+        self.bot.github.fail("pr view", times=1)
+        self.bot.command("work")
+        self.assertIn("Bad gateway", self.bot.log)
+        self.assertEqual(self.bot.github.statuses[old], verdict)
+        self.assertEqual(self.pr.statuses, [])
+        self.bot.command("work")
+        self.assertEqual([s.state for s in self.pr.statuses], ["pending", "success"])
 
 
 class NoStatusTest(StatusCase):
