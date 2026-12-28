@@ -16,6 +16,7 @@ It needs no server of its own kind: a timer starts the script, a small web page 
 | `auto-review/projects/EXAMPLE.md` | Template of extra review rules of one project (optional) |
 | `dashboard/` | The web page with statistics: `server.py` and `index.html` |
 | `deploy/` | systemd units: the timer and the dashboard |
+| `tests/` | Tests of the reviewer |
 
 Not in git: `auto-review/data/` (state, clones, logs, the database), `auto-review/config.local.json`,
 `auto-review/projects/<owner>__<name>.md` and the App's private key.
@@ -100,6 +101,16 @@ review.
 
 Run `git pull`. The next review uses the new files. Restart the dashboard after a change in `dashboard/`:
 `systemctl --user restart pr-review-dashboard`.
+
+## Tests
+
+The tests need only `python3` and `git`. They use a copy of the bot in a temporary folder, a stub GitHub and a stub
+reviewer. Run them from the root of this repository:
+
+```
+python3 -m unittest tests/test_repository_settings.py  # one file
+python3 -m unittest discover -s tests -t .            # all tests
+```
 
 ## Commands
 
