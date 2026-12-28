@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR review bot</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f6f6f6; --surface: #ffffff; --line: #e6e6e6; --text: #191919; --muted: #666666;
+  --series: #257de0; --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #111111; --surface: #191919; --line: #2e2e2e; --text: #efefef; --muted: #9c9c9c; --series: #338ced;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 12px; }
+.bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.bar .grow { flex: 1; }
+select, input, button { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+.grid { display: grid; gap: 12px; }
+.tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
+.two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.tile b { display: block; font-size: 26px; font-weight: 600; line-height: 1.2; }
+.tile span, .muted { color: var(--muted); }
+.tile span { font-size: 12px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: 0; }
+.scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+a { color: var(--series); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.state { white-space: nowrap; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--muted); font-size: 11px; }
+svg .value { fill: var(--text); }
+svg .mark:hover, svg .mark:focus { opacity: .75; outline: none; }
+.rows { display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px 10px; align-items: center; }
+.rows .track { height: 14px; }
+.rows .fill { height: 14px; border-radius: 0 4px 4px 0; min-width: 2px; }
+.rows .v { font-variant-numeric: tabular-nums; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 6px 9px;
+  border-radius: 6px; font-size: 12px; display: none; z-index: 5; }
+#tip b { display: block; font-size: 14px; }
+.log td { font: 12px/1.4 ui-monospace, monospace; }
+.log .bad td { color: var(--critical); }
+form.set { display: grid; grid-template-columns: 1fr 90px; gap: 8px 12px; align-items: center; max-width: 460px; }
+form.set input { width: 100%; }
+.empty { color: var(--muted); padding: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <h1>PR review bot</h1>
+    <span class="grow"></span>
+    <label>Repository <select id="repo"><option value="all">All</option></select></label>
+    <label>Period <select id="days"><option value="7">7 days</option><option value="30" selected>30 days</option>
+      <option value="90">90 days</option><option value="365">1 year</option></select></label>
+    <button id="reload" type="button">Refresh</button>
+  </div>
+
+  <div class="grid tiles" id="tiles"></div>
+
+  <div class="grid two">
+    <div class="card"><h2>Reviews per day</h2><div id="per-day"></div></div>
+    <div class="card"><h2>Findings by severity</h2><div id="severity"></div>
+      <h2 style="margin-top:20px">Findings by category</h2><div id="category"></div></div>
+  </div>
+
+  <div class="grid two">
+    <div class="card"><h2>Repositories</h2><div class="scroll" id="by-repo"></div></div>
+    <div class="card"><h2>Authors</h2><div class="scroll" id="by-author"></div></div>
+  </div>
+
+  <div class="card" style="margin-bottom:12px"><h2>Open pull requests</h2><div class="scroll" id="waiting"></div></div>
+  <div class="card" style="margin-bottom:12px"><h2>Last reviews</h2><div class="scroll" id="recent"></div></div>
+  <div class="card" style="margin-bottom:12px"><h2>Log</h2>
+    <label class="muted"><input type="checkbox" id="only-bad"> Only problems</label>
+    <div class="scroll log" id="log"></div></div>
+  <div class="card"><h2>Settings</h2>
+    <p class="muted">A change applies to the next review. No restart is necessary.</p>
+    <form class="set" id="settings"></form><p id="saved" class="muted"></p></div>
+</main>
+<div id="tip"></div>
+<script>
+const $ = id => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const el = (tag, props = {}, ...kids) => {
+  const node = tag === "svg" || props.svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "svg") continue;
+    if (k === "text") node.textContent = v; else if (k === "cls") node.setAttribute("class", v);
+    else if (k === "style") node.style.cssText = v; else node.setAttribute(k, v);
+  }
+  kids.forEach(kid => kid != null && node.append(kid));
+  return node;
+};
+const tip = $("tip");
+function hover(node, value, label) {
+  const show = e => {
+    tip.replaceChildren(el("b", {text: value}), document.createTextNode(label));
+    tip.style.display = "block";
+    const box = node.getBoundingClientRect();
+    tip.style.left = Math.min(window.innerWidth - 170, (e.clientX ?? box.left) + 12) + "px";
+    tip.style.top = ((e.clientY ?? box.top) - 44) + "px";
+  };
+  node.addEventListener("pointermove", show);
+  node.addEventListener("focus", show);
+  node.addEventListener("pointerleave", () => tip.style.display = "none");
+  node.addEventListener("blur", () => tip.style.display = "none");
+}
+const hoursText = h => h == null ? "–" : h < 1 ? Math.round(h * 60) + " min" : h < 48 ? h + " h" : Math.round(h / 24) + " d";
+const link = (text, url) => /^https:\/\/github\.com\//.test(url || "")
+  ? el("a", {href: url, target: "_blank", rel: "noopener", text}) : document.createTextNode(text);
+
+function table(target, heads, items, cells) {
+  if (!items.length) return target.replaceChildren(el("div", {cls: "empty", text: "No data in this period."}));
+  const head = el("tr", {}, ...heads.map(h => el("th", {text: h.replace(/^#/, ""), cls: h.startsWith("#") ? "n" : ""})));
+  const body = items.map(item => {
+    const row = el("tr", {}, ...cells(item).map((c, i) => {
+      const td = el("td", {cls: heads[i].startsWith("#") ? "n" : ""});
+      td.append(c instanceof Node ? c : document.createTextNode(c ?? "–"));
+      return td;
+    }));
+    if (item.bad) row.className = "bad";
+    return row;
+  });
+  target.replaceChildren(el("table", {}, el("thead", {}, head), el("tbody", {}, ...body)));
+}
+
+function columns(target, days) {
+  const W = 560, H = 190, left = 26, bottom = 20, top = 8;
+  const max = Math.max(1, ...days.map(d => d.count));
+  const step = max <= 4 ? 1 : Math.ceil(max / 4);
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Reviews per day"});
+  const y = v => top + (H - top - bottom) * (1 - v / (Math.ceil(max / step) * step));
+  for (let v = 0; v <= Math.ceil(max / step) * step; v += step) {
+    svg.append(el("line", {svg: 1, x1: left, x2: W, y1: y(v), y2: y(v), stroke: "var(--line)"}),
+               el("text", {svg: 1, x: left - 6, y: y(v) + 4, "text-anchor": "end", text: v}));
+  }
+  const band = (W - left) / days.length, width = Math.max(2, Math.min(24, band - 2));
+  days.forEach((d, i) => {
+    const x = left + i * band + (band - width) / 2;
+    if (d.count) {
+      const h = y(0) - y(d.count), r = Math.min(4, width / 2, h);
+      const mark = el("path", {svg: 1, cls: "mark", fill: "var(--series)", tabindex: 0,
+        d: `M${x},${y(0)} v${-(h - r)} q0,${-r} ${r},${-r} h${width - 2 * r} q${r},0 ${r},${r} v${h - r} z`});
+      hover(mark, d.count + (d.count === 1 ? " review" : " reviews"), d.day);
+      svg.append(mark);
+    }
+    const every = Math.ceil(days.length / 7);
+    if (i % every === 0) svg.append(el("text", {svg: 1, x: x + width / 2, y: H - 4, "text-anchor": "middle", text: d.day.slice(5)}));
+  });
+  target.replaceChildren(days.some(d => d.count) ? svg : el("div", {cls: "empty", text: "No reviews in this period."}));
+}
+
+const NAMES = {critical: "Critical", major: "Major", minor: "Minor", bug: "Bug", security: "Security", data: "Data",
+  performance: "Performance", api: "API contract", spec: "Specification", ticket: "Ticket", tests: "Tests", rules: "Rules"};
+const SEVERITY = {critical: "var(--critical)", major: "var(--serious)", minor: "var(--warning)"};
+function bars(target, items, color) {
+  const max = Math.max(1, ...items.map(i => i.count));
+  if (!items.some(i => i.count)) return target.replaceChildren(el("div", {cls: "empty", text: "No findings in this period."}));
+  const box = el("div", {cls: "rows"});
+  items.forEach(item => {
+    const fill = el("div", {cls: "fill", tabindex: 0, style: `width:${100 * item.count / max}%;background:${color(item.name)}`});
+    hover(fill, String(item.count), NAMES[item.name] || item.name);
+    box.append(el("div", {text: NAMES[item.name] || item.name}), el("div", {cls: "track"}, fill), el("div", {cls: "v", text: item.count}));
+  });
+  target.replaceChildren(box);
+}
+
+const STATE = {"Ready": "var(--good)", "Not ready": "var(--critical)", "No review yet": "var(--muted)", "Draft": "var(--muted)"};
+const state = text => el("span", {cls: "state"}, el("span", {cls: "dot", style: `background:${STATE[text] || "var(--muted)"}`}), text);
+let current = null;
+
+function render(d) {
+  current = d;
+  const t = d.tiles;
+  $("tiles").replaceChildren(...[
+    [t.reviews, "Reviews"], [t.prs, "Pull requests reviewed"], [t.findings, "Findings"],
+    [t.ready_share == null ? "–" : t.ready_share + "%", "Reviews with no problems"],
+    [hoursText(t.first_review_hours), "Median time to the first review"],
+    [hoursText(t.merge_hours), "Median time to merge"],
+    [t.review_seconds == null ? "–" : Math.round(t.review_seconds) + " s", "Median review duration"],
+  ].map(([value, label]) => el("div", {cls: "card tile"}, el("b", {text: value}), el("span", {text: label}))));
+  columns($("per-day"), d.per_day);
+  bars($("severity"), d.severity, name => SEVERITY[name]);
+  bars($("category"), d.category, () => "var(--series)");
+  const groups = (target, first, items) => table(target, [first, "#Reviews", "#PRs", "#Open PRs", "#Findings", "#Critical", "#No problems"],
+    items, g => [g.name, g.reviews, g.prs, g.open, g.findings, g.critical, Math.round(100 * g.ready / g.reviews) + "%"]);
+  groups($("by-repo"), "Repository", d.by_repo);
+  groups($("by-author"), "Author", d.by_author);
+  table($("waiting"), ["Repository", "#PR", "Title", "Author", "State", "#Open for"], d.waiting,
+    w => [w.repo, link("#" + w.pr, w.url), w.title, w.author, state(w.state), hoursText(w.age_hours)]);
+  table($("recent"), ["Time (UTC)", "Repository", "#PR", "Author", "Kind", "Risk", "#Findings", "Verdict"], d.recent,
+    r => [r.at.replace("T", " ").slice(0, 16), r.repo, link("#" + r.pr, r.url), r.author, r.repeat ? "Repeat" : "First",
+          r.risk, r.findings, state(r.ready ? "Ready" : "Not ready")]);
+  renderLog();
+  const form = $("settings");
+  if (!form.contains(document.activeElement)) form.replaceChildren(...d.settings.flatMap(s => [el("label", {for: "s-" + s.key, text: s.label}),
+    el("input", {id: "s-" + s.key, name: s.key, type: "number", min: s.min, max: s.max, value: s.value ?? "", required: ""})]),
+    el("span"), el("button", {type: "submit", text: "Save"}));
+  const now = $("repo").value;
+  $("repo").replaceChildren(el("option", {value: "all", text: "All"}), ...d.repos.map(r => el("option", {value: r, text: r})));
+  $("repo").value = d.repos.includes(now) ? now : "all";
+}
+
+function renderLog() {
+  const bad = /FAILED|failed|not read|not written|problem/;
+  const lines = current.log.map(l => ({...l, bad: bad.test(l.text)})).filter(l => !$("only-bad").checked || l.bad);
+  table($("log"), ["Time (UTC)", "Repository", "Event"], lines, l => [l.at.replace("T", " ").slice(0, 19), l.repo, l.text]);
+}
+
+async function load() {
+  const answer = await fetch(`/api/data?repo=${encodeURIComponent($("repo").value)}&days=${$("days").value}`);
+  if (answer.ok) render(await answer.json());
+}
+$("repo").onchange = $("days").onchange = $("reload").onclick = load;
+$("only-bad").onchange = renderLog;
+$("settings").onsubmit = async e => {
+  e.preventDefault();
+  const sent = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)]));
+  const answer = await fetch("/api/settings", {method: "POST", body: JSON.stringify(sent),
+    headers: {"Content-Type": "application/json", "X-Dashboard": "1"}});
+  $("saved").textContent = answer.ok ? "Saved." : "Not saved: " + ((await answer.json()).error || answer.status);
+};
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>

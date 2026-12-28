@@ -14,6 +14,7 @@ Claude only reads the code. Only the script `auto-review/prbot.py` writes to Git
 | `auto-review/config.local.example.json` | Template of the settings of one server: the App, the paths, and `repos`: what one repository does differently |
 | `auto-review/INSTRUCTIONS.md`, `RE-REVIEW.md` | Review rules, the same for every project |
 | `auto-review/projects/EXAMPLE.md` | Template of the review rules of one project |
+| `dashboard/` | The web page with statistics: `server.py` and `index.html` |
 
 Not in git: `auto-review/data/` (state, clones, logs, `history.jsonl`), `auto-review/config.local.json`, the project
 rules `auto-review/projects/<owner>__<name>.md`, the App's
@@ -84,6 +85,16 @@ Later ones win:
 `auto-review/data/bot.db` is a SQLite database for the dashboard: `reviews`, `findings`, `prs` (opened, merged, closed),
 `log` and `settings`. The reviews do not need it: when it has a problem, they go on, and `history.jsonl` keeps each
 published review.
+
+## Dashboard
+
+`python3 dashboard/server.py` starts a web page with statistics, open pull requests, the last reviews, the log and a
+few settings. It reads the database and writes only its table `settings`. It does not talk to GitHub and does not see
+the App's key.
+
+It listens on `127.0.0.1:8765`. `dashboard` in `config.local.json` changes that:
+`{"host": "0.0.0.0", "port": 8765, "password": "..."}`. A password is required for any host but `127.0.0.1`. Put it
+behind HTTPS when it is open to the internet.
 
 ## Update
 
