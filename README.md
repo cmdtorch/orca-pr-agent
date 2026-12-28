@@ -22,7 +22,7 @@ private key, and the files Orca writes (`AGENTS.md`, `CLAUDE.md`, `MEMORY.md`, `
 ## What a server needs
 
 - Orca, with the Claude CLI signed in.
-- `python3` (3.10 or newer), `git`, `gh`, `openssl`.
+- `python3` (3.10 or newer, with `sqlite3`), `git`, `gh`, `openssl`.
 - The private key of the GitHub App, in a file that only the bot's user can read (mode 600).
 
 The GitHub App needs these repository permissions: Contents read, Metadata read, Pull requests read and write,
@@ -69,7 +69,8 @@ Later ones win:
 
 1. `auto-review/config.json`: common settings.
 2. `auto-review/config.local.json`: this server.
-3. `auto-review/data/settings.json`: settings changed while the bot runs, e.g. `{"max_parallel": 3}`.
+3. The table `settings` of the database: what the dashboard changes while the bot runs, e.g. `max_parallel`. Only
+   a fixed list of settings is accepted; approval, the App and paths are not in it.
 4. `.pr-review.json` on the default branch of a reviewed repository: what its team sets for itself. Only `language`,
    `skip_drafts`, `skip_titles`, `skip_base_branches`, `skip_head_branches`, `skip_authors`, `skip_labels`,
    `diff_ignore`, `context_files`, `max_findings`, `min_confidence` and `quiet_minutes` are accepted. The file is read
@@ -77,6 +78,12 @@ Later ones win:
 5. `repos` in `config.local.json`: what the server says about one repository, e.g. `ticket_prefixes`.
 
 `max_parallel` (2) is the number of reviews that run at one time, over all repositories.
+
+## Statistics
+
+`auto-review/data/bot.db` is a SQLite database for the dashboard: `reviews`, `findings`, `prs` (opened, merged, closed),
+`log` and `settings`. The reviews do not need it: when it has a problem, they go on, and `history.jsonl` keeps each
+published review.
 
 ## Update
 

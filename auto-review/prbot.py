@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -29,7 +30,29 @@ from pathlib import Path
 HOME = Path(__file__).resolve().parent
 LOCAL = HOME / "config.local.json"  # what belongs to this server (paths, the App); not in git
 ROOT = HOME / "data"
-SETTINGS = ROOT / "settings.json"  # settings changed while the bot runs (by the dashboard); they win over both files
+# Statistics and the settings that the dashboard changes. The reviews do not need it: a problem with it is skipped.
+DB = (Path(os.environ["PRBOT_DATA"]).parent if "PRBOT_DATA" in os.environ else ROOT) / "bot.db"
+TABLES = """
+create table if not exists reviews (
+  id integer primary key, at text, repo text, pr integer, head text, author text, base_branch text,
+  additions integer, deletions integer, files integer, repeat integer, risk text, effort integer, tests text,
+  security integer, ready integer, approved integer, sensitive text, earlier text, url text unique,
+  seconds real, model text);
+create table if not exists findings (
+  review_id integer references reviews(id), severity text, category text, confidence integer, title text,
+  path text, line integer);
+create table if not exists prs (
+  repo text, pr integer, title text, author text, state text, draft integer, base_branch text,
+  created_at text, merged_at text, closed_at text, primary key (repo, pr));
+create table if not exists log (at text, repo text, text text);
+create table if not exists settings (key text primary key, value text);
+create index if not exists reviews_repo on reviews (repo, at);
+create index if not exists log_at on log (at);
+"""
+# What the dashboard can set in the table `settings`. Approval, the App and paths are not here on purpose.
+RUNTIME_KEYS = {"max_parallel": int, "quiet_minutes": int, "max_findings": int, "min_confidence": int,
+                "approve_max_changed_lines": int, "language": str, "model": str, "effort": str, "skip_repos": list,
+                "skip_titles": list}
 KNOWN = ROOT / "repos.json"  # the repositories the App is installed on: {"owner/name": {"since": <first seen>}}
 
 
@@ -40,8 +63,39 @@ def read(path, default):
         return default
 
 
+def db(sql, *params, many=None):
+    """Runs one statement on the statistics database and returns its rows, or None when the database has a problem."""
+    try:
+        DB.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(DB, timeout=10)
+        try:
+            con.execute("pragma journal_mode=wal")  # the dashboard reads while this script writes
+            con.executescript(TABLES)
+            rows = (con.executemany(sql, many) if many is not None else con.execute(sql, params)).fetchall()
+            con.commit()
+            return rows
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        sys.stderr.write(f"database: {e}\n")
+        return None
+
+
+def runtime():
+    """The settings from the dashboard: only the known ones, each of its type."""
+    out = {}
+    for key, value in db("select key, value from settings") or []:
+        try:
+            value = json.loads(value)
+        except ValueError:
+            continue
+        if type(value) is RUNTIME_KEYS.get(key):
+            out[key] = value
+    return out
+
+
 ALL = (json.loads((HOME / "config.json").read_text()) | (json.loads(LOCAL.read_text()) if LOCAL.exists() else {})
-       | read(SETTINGS, {}))
+       | runtime())
 REPOS = ALL.get("repos", {})  # {"owner/name": {settings that differ from the common ones}}
 REPO = os.environ.get("PRBOT_REPO") or next(iter(REPOS), "") or next(iter(read(KNOWN, {})), "")
 FOLDER = REPO.replace("/", "__")
@@ -216,8 +270,7 @@ def slot():
     """Waits for one of the `max_parallel` places and holds it: so many reviews run at one time, over all repositories.
     The number is read again on each try, so a change applies with no restart. Close the result to free the place."""
     while True:
-        limit = read(SETTINGS, {}).get("max_parallel", ALL.get("max_parallel", 2))
-        for i in range(max(1, limit) if isinstance(limit, int) else 2):
+        for i in range(max(1, runtime().get("max_parallel", ALL.get("max_parallel", 2)))):
             place = (ROOT / f"slot-{i}").open("w")
             try:
                 fcntl.flock(place, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -388,6 +441,11 @@ def waiting():
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
     fields = "number,isDraft,headRefOid,author,labels,title,baseRefName,headRefName,createdAt"
     prs = json.loads(run("gh", "pr", "list", "-R", REPO, "--state", "open", "--limit", "100", "--json", fields))
+    db("insert into prs (repo, pr, title, author, state, draft, base_branch, created_at) values (?,?,?,?,'OPEN',?,?,?) "
+       "on conflict (repo, pr) do update set title = excluded.title, state = 'OPEN', draft = excluded.draft, "
+       "base_branch = excluded.base_branch, merged_at = null, closed_at = null",
+       many=[(REPO, p["number"], p["title"], p["author"].get("login"), p["isDraft"], p["baseRefName"], p["createdAt"])
+             for p in prs])
     out, now_seen, soon = [], {}, []
     for pr in sorted(prs, key=lambda p: p["number"]):
         number, head = str(pr["number"]), pr["headRefOid"]
@@ -413,6 +471,7 @@ def waiting():
 def log(text):
     with LOG.open("a") as f:
         f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+    db("insert into log values (?, ?, ?)", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), REPO, text)
 
 
 def checkout(number):
@@ -723,7 +782,9 @@ def review(number, asked=False):
             log(f"#{number} specs {specs}, frontend {frontend}, tickets {keys or 'none'}, unread {unread or 'none'}")
             place = slot()
             try:
+                started = time.time()
                 answer = ask_claude(work, pr)
+                update(number, seconds=round(time.time() - started))
             finally:
                 place.close()
             if APP:
@@ -809,9 +870,13 @@ def newly_closed():
 
 
 def describe(number):
-    pr = json.loads(run("gh", "pr", "view", number, "-R", REPO, "--json", "title,author,state,baseRefName,url"))
+    fields = "title,author,state,baseRefName,url,mergedAt,closedAt"
+    pr = json.loads(run("gh", "pr", "view", number, "-R", REPO, "--json", fields))
     pr["author"] = pr["author"]["login"]
-    return pr
+    if pr["state"] != "OPEN":
+        db("update prs set state = ?, merged_at = ?, closed_at = ? where repo = ? and pr = ?", pr["state"],
+           pr.pop("mergedAt"), pr.pop("closedAt"), REPO, int(number))
+    return {k: v for k, v in pr.items() if k not in ("mergedAt", "closedAt")}
 
 
 def report():
@@ -1054,20 +1119,48 @@ def review_body(review, s, loose, unsure):
     return "\n\n".join(parts)
 
 
+def save_review(row):
+    """One review, as `remember` builds it, into the database. A review that is already there is left alone."""
+    cols = ("at", "repo", "pr", "head", "author", "base_branch", "additions", "deletions", "files", "repeat", "risk",
+            "effort", "tests", "security", "ready", "approved", "sensitive", "earlier", "url", "seconds", "model")
+    values = [json.dumps(row.get(c)) if c in ("sensitive", "earlier") else row.get(c) for c in cols]
+    if db("select 1 from reviews where url = ?", row["url"]) != []:
+        return  # already saved, or the database has a problem
+    db(f"insert into reviews ({', '.join(cols)}) values ({', '.join('?' * len(cols))})", *values)
+    found = db("select id from reviews where url = ?", row["url"])
+    if found:
+        db("insert into findings values (?, ?, ?, ?, ?, ?, ?)", many=[
+            (found[0][0], c.get("severity"), c.get("category"), c.get("confidence"), c.get("title"), c.get("path"),
+             c.get("line")) for c in row["findings"]])
+
+
+def import_history():
+    """Copies `history.jsonl` into the database: the reviews made before the database, or while it had a problem."""
+    for line in HISTORY.read_text().splitlines() if HISTORY.exists() else []:
+        try:
+            save_review(json.loads(line))
+        except (ValueError, KeyError):
+            pass
+
+
 def remember(number, review, approved, url):
-    """One line per published review in `history.jsonl`, for statistics. A problem here never fails the review."""
+    """One published review into `history.jsonl` and the database, for statistics. A problem here never fails the
+    review."""
     s = load()[str(number)]
     row = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "repo": REPO, "pr": number, "head": s["head"],
            **s.get("meta", {}), "repeat": bool(s.get("reviewed")), "risk": review["risk"], "effort": review["effort"],
            "tests": review["tests"], "security": bool(review["security"].strip()), "ready": review["ready"],
            "approved": approved, "sensitive": list(s.get("sensitive") or {}),
-           "findings": [{k: c.get(k) for k in ("severity", "category", "confidence", "title")} for c in review["comments"]],
-           "earlier": [e["state"] for e in review["earlier"]], "url": url}
+           "findings": [{k: c.get(k) for k in ("severity", "category", "confidence", "title", "path", "line")}
+                        for c in review["comments"]],
+           "earlier": [e["state"] for e in review["earlier"]], "url": url, "seconds": s.get("seconds"),
+           "model": CFG["model"]}
     try:
         with HISTORY.open("a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     except OSError as e:
         log(f"#{number} history not written: {e}")
+    save_review(row)
 
 
 def post(number, review):
@@ -1138,6 +1231,8 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if "PRBOT_REPO" not in os.environ:  # run the command for each repository, or for the one that `review` names
         ROOT.mkdir(exist_ok=True)
+        if cmd == "tick" and db("select 1 from reviews limit 1") == []:
+            import_history()
         # `tick` asks GitHub which repositories there are; the other commands use its answer.
         names = discover() if cmd == "tick" or not KNOWN.exists() else \
             [name for name in (read(KNOWN, {}) if APP else REPOS) if not matches(name, ALL.get("skip_repos", []))]
