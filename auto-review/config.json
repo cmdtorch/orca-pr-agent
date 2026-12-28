@@ -39,5 +39,12 @@
  "skip_head_branches": [],
  "skip_authors": [],
  "approve_needs_ci": true,
- "ci_wait_minutes": 10
+ "ci_wait_minutes": 10,
+ "max_parallel": 2,
+ "discover": true,
+ "skip_repos": [],
+ "context_files": [
+  "AGENTS.md",
+  "CLAUDE.md"
+ ]
 }

@@ -1,6 +1,6 @@
 # pr bot2
 
-A test copy of PR Bot. It reviews pull requests of the repositories in `auto-review/config.json` (`repos`) and writes on GitHub as a GitHub App,
+A test copy of PR Bot. It reviews pull requests of every repository the GitHub App is installed on and writes on GitHub as that App,
 not as my owner.
 
 ## How I work

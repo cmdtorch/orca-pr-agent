@@ -5,8 +5,7 @@
   "key": "/home/USER/.config/pr-bot-app/app.pem"
  },
  "repos": {
-  "owner/name": {},
-  "owner/other": {
+  "owner/name": {
    "language": "Russian",
    "ticket_prefixes": [
     "ABC"

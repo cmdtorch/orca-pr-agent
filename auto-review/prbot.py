@@ -28,12 +28,55 @@ from pathlib import Path
 
 HOME = Path(__file__).resolve().parent
 LOCAL = HOME / "config.local.json"  # what belongs to this server (paths, the App); not in git
-ALL = json.loads((HOME / "config.json").read_text()) | (json.loads(LOCAL.read_text()) if LOCAL.exists() else {})
-REPOS = ALL["repos"]  # {"owner/name": {settings that differ from the common ones}}
-REPO = os.environ.get("PRBOT_REPO") or next(iter(REPOS))
-CFG = {k: v for k, v in ALL.items() if k != "repos"} | REPOS[REPO] | {"repo": REPO}
+ROOT = HOME / "data"
+SETTINGS = ROOT / "settings.json"  # settings changed while the bot runs (by the dashboard); they win over both files
+KNOWN = ROOT / "repos.json"  # the repositories the App is installed on: {"owner/name": {"since": <first seen>}}
+
+
+def read(path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+ALL = (json.loads((HOME / "config.json").read_text()) | (json.loads(LOCAL.read_text()) if LOCAL.exists() else {})
+       | read(SETTINGS, {}))
+REPOS = ALL.get("repos", {})  # {"owner/name": {settings that differ from the common ones}}
+REPO = os.environ.get("PRBOT_REPO") or next(iter(REPOS), "") or next(iter(read(KNOWN, {})), "")
 FOLDER = REPO.replace("/", "__")
-DATA = Path(os.environ.get("PRBOT_DATA", HOME / "data" / FOLDER))  # tests use their own folder
+DATA = Path(os.environ.get("PRBOT_DATA", ROOT / FOLDER))  # tests use their own folder
+# A repository found through the App gets reviews only for pull requests opened after it was found.
+SINCE = (read(KNOWN, {}).get(REPO) or {}).get("since")
+# `.pr-review.json` on the default branch of a repository: what its team sets for itself. Only these settings, each of
+# this type. Approval, limits, tickets and the App stay with the server.
+REPO_FILE = ".pr-review.json"
+REPO_KEYS = {"language": str, "skip_drafts": bool, "skip_titles": list, "skip_base_branches": list,
+             "skip_head_branches": list, "skip_authors": list, "skip_labels": list, "diff_ignore": list,
+             "context_files": list, "max_findings": int, "min_confidence": int, "quiet_minutes": int}
+REPO_LIMITS = {"max_findings": (1, 20), "min_confidence": (0, 10), "quiet_minutes": (0, 120)}
+REPO_CACHE = DATA / "repo-settings.json"  # {"at": <time read>, "settings": {...}}
+
+
+def own_settings(found):
+    """The part of a repository's `.pr-review.json` that the script accepts."""
+    out = {}
+    for key, kind in REPO_KEYS.items():
+        value = found.get(key) if isinstance(found, dict) else None
+        if type(value) is not kind or (kind is list and not all(isinstance(x, str) for x in value)):
+            continue
+        low, high = REPO_LIMITS.get(key, (value, value))
+        out[key] = value if kind is not int else min(high, max(low, value))
+    return out
+
+
+def settings():
+    """Common settings, then the repository's own file, then what the server says about this repository."""
+    return ({k: v for k, v in ALL.items() if k != "repos"} | own_settings(read(REPO_CACHE, {}).get("settings"))
+            | REPOS.get(REPO, {}) | {"repo": REPO})
+
+
+CFG = settings()
 REPORTED = DATA / "reported.json"  # written by report only
 SEEN = DATA / "seen.json"  # written by tick only
 CLOSED = DATA / "closed.json"  # merged or closed pull requests already reported; written by report only
@@ -106,6 +149,7 @@ SENSITIVE = {
     "CI and deployment": [".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", "Jenkinsfile*",
                           "*Dockerfile*", "docker-compose*.yml", "docker-compose*.yaml", "*.tf", "*.tfvars"],
     "Code owners": ["CODEOWNERS"],
+    "Review settings": [REPO_FILE],
 }
 SECRET_IN_CODE = "Secret in code"
 RISKY = [  # label, pattern; searched in added lines only
@@ -132,32 +176,113 @@ APP = CFG.get("github_app")  # {"app_id": ..., "key": "<path of the private key>
 APP_HELPER = 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
 BOT = ""  # the App's login, set by `app_login`
 # Regular expressions from config.json, case ignored: a pull request that matches one is not reviewed.
-SKIP = {field: [re.compile(pattern, re.I) for pattern in CFG.get(key, [])] for field, key in
-        [("title", "skip_titles"), ("baseRefName", "skip_base_branches"), ("headRefName", "skip_head_branches")]}
+SKIP = {}
 
 
-def app_login():
-    """Signs in as the GitHub App: a one-hour token of its installation on REPO's owner, for `gh` and `git`."""
-    global BOT
+def compile_skip():
+    for field, key in [("title", "skip_titles"), ("baseRefName", "skip_base_branches"),
+                       ("headRefName", "skip_head_branches")]:
+        SKIP[field] = []
+        for pattern in CFG.get(key, []):
+            try:
+                SKIP[field].append(re.compile(pattern, re.I))
+            except re.error:  # a wrong pattern in a repository's file must not stop the reviews
+                pass
 
+
+compile_skip()
+
+
+def refresh_repo_settings():
+    """Reads the repository's `.pr-review.json` again, at most every 15 minutes."""
+    cache = read(REPO_CACHE, {})
+    if time.time() - cache.get("at", 0) < 15 * 60:
+        return
+    try:
+        found = json.loads(run("gh", "api", f"repos/{REPO}/contents/{REPO_FILE}", "-H",
+                               "Accept: application/vnd.github.raw"))
+    except RuntimeError as e:
+        found = {} if "404" in str(e) else cache.get("settings", {})  # no file; or GitHub did not answer: keep the old
+    except ValueError:
+        found = {}
+        log(f"{REPO_FILE} is not JSON: not used")
+    REPO_CACHE.write_text(json.dumps({"at": time.time(), "settings": found}))
+    CFG.clear()
+    CFG.update(settings())
+    compile_skip()
+
+
+def slot():
+    """Waits for one of the `max_parallel` places and holds it: so many reviews run at one time, over all repositories.
+    The number is read again on each try, so a change applies with no restart. Close the result to free the place."""
+    while True:
+        limit = read(SETTINGS, {}).get("max_parallel", ALL.get("max_parallel", 2))
+        for i in range(max(1, limit) if isinstance(limit, int) else 2):
+            place = (ROOT / f"slot-{i}").open("w")
+            try:
+                fcntl.flock(place, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return place
+            except BlockingIOError:
+                place.close()
+        time.sleep(10)
+
+
+def app_api(path, token, method="GET"):
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "pr-review-bot"}
+    request = urllib.request.Request(f"https://api.github.com{path}", method=method, headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as answer:
+        return json.load(answer)
+
+
+def app_jwt():
     def b64(data):
         return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-    def api(path, method="GET"):
-        headers = {"Authorization": f"Bearer {jwt}", "Accept": "application/vnd.github+json",
-                   "User-Agent": "pr-review-bot"}
-        request = urllib.request.Request(f"https://api.github.com{path}", method=method, headers=headers)
-        with urllib.request.urlopen(request, timeout=30) as answer:
-            return json.load(answer)
 
     now = int(time.time())
     claims = {"iat": now - 60, "exp": now + 540, "iss": str(APP["app_id"])}
     text = b64(b'{"alg":"RS256","typ":"JWT"}') + "." + b64(json.dumps(claims).encode())
     signed = subprocess.run(["openssl", "dgst", "-sha256", "-sign", APP["key"]], input=text.encode(),
                             capture_output=True, check=True)
-    jwt = text + "." + b64(signed.stdout)
-    install = api(f"/repos/{REPO}/installation")
-    os.environ["GH_TOKEN"] = api(f"/app/installations/{install['id']}/access_tokens", "POST")["token"]
+    return text + "." + b64(signed.stdout)
+
+
+def discover():
+    """The repositories to work on: every repository the App is installed on, minus `skip_repos`. Installing the App
+    on a repository is all it takes to turn the reviews on. Without an App: the repositories of config.local.json."""
+    known = read(KNOWN, {})
+    if not APP or not ALL.get("discover", True):
+        return list(REPOS)
+    try:
+        jwt, found = app_jwt(), []
+        for install in app_api("/app/installations?per_page=100", jwt):
+            if install.get("suspended_at"):
+                continue
+            token = app_api(f"/app/installations/{install['id']}/access_tokens", jwt, "POST")["token"]
+            for page in range(1, 50):
+                got = app_api(f"/installation/repositories?per_page=100&page={page}", token)["repositories"]
+                found += [r["full_name"] for r in got if not r["archived"]]
+                if len(got) < 100:
+                    break
+    except Exception as e:  # GitHub did not answer: work on what was found the last time
+        sys.stderr.write(f"repositories not listed: {e}\n")
+        found = list(known)
+    else:
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        # A repository that already has data was reviewed before it was found: no limit for it.
+        known = {name: known.get(name) or {"since": None if (ROOT / name.replace("/", "__")).exists() else now}
+                 for name in found}
+        tmp = KNOWN.with_suffix(".tmp")
+        tmp.write_text(json.dumps(known, indent=1))
+        tmp.replace(KNOWN)
+    return [name for name in found if not matches(name, ALL.get("skip_repos", []))]
+
+
+def app_login():
+    """Signs in as the GitHub App: a one-hour token of its installation on REPO's owner, for `gh` and `git`."""
+    global BOT
+    jwt = app_jwt()
+    install = app_api(f"/repos/{REPO}/installation", jwt)
+    os.environ["GH_TOKEN"] = app_api(f"/app/installations/{install['id']}/access_tokens", jwt, "POST")["token"]
     BOT = f"{install['app_slug']}[bot]"
 
 
@@ -261,7 +386,7 @@ def update(number, **fields):
 def waiting():
     state = load()
     seen = json.loads(SEEN.read_text()) if SEEN.exists() else {}
-    fields = "number,isDraft,headRefOid,author,labels,title,baseRefName,headRefName"
+    fields = "number,isDraft,headRefOid,author,labels,title,baseRefName,headRefName,createdAt"
     prs = json.loads(run("gh", "pr", "list", "-R", REPO, "--state", "open", "--limit", "100", "--json", fields))
     out, now_seen, soon = [], {}, []
     for pr in sorted(prs, key=lambda p: p["number"]):
@@ -272,7 +397,7 @@ def waiting():
         too_old = pr["number"] <= CFG["review_prs_after"] and not s.get("reviewed")
         if too_old or (pr["isDraft"] and CFG["skip_drafts"]):
             continue
-        if skipped(pr):
+        if skipped(pr) or (SINCE and pr["createdAt"] < SINCE and not s.get("reviewed")):
             continue
         if s.get("reviewed") == head or (s.get("try_head") == head and s.get("attempts", 0) >= MAX_ATTEMPTS):
             continue
@@ -596,8 +721,14 @@ def review(number, asked=False):
             unread = add_tickets(work, keys) if PREFIXES else []
             frontend = add_frontend(work, pr, keys) if CFG.get("frontend_repo") else None
             log(f"#{number} specs {specs}, frontend {frontend}, tickets {keys or 'none'}, unread {unread or 'none'}")
-            answer = settle(ask_claude(work, pr), unread)
-            post(number, answer)
+            place = slot()
+            try:
+                answer = ask_claude(work, pr)
+            finally:
+                place.close()
+            if APP:
+                app_login()  # the wait for a place and the review can take most of the token's hour
+            post(number, settle(answer, unread))
     except Exception as e:  # keep the worker alive for the next PR; this one is tried again on a later tick
         update(number, status="failed", error=str(e)[:500])
         log(f"#{number} FAILED: {e}")
@@ -737,6 +868,7 @@ def work():
     while True:
         if APP:
             app_login()  # the token lasts one hour, and a worker can run for longer
+        refresh_repo_settings()
         todo, _, soon = waiting()
         if todo := [n for n in todo if n not in tried]:
             tried.add(todo[0])
@@ -1005,26 +1137,33 @@ if __name__ == "__main__":
     os.environ["GIT_TERMINAL_PROMPT"] = "0"
     cmd, args = sys.argv[1], sys.argv[2:]
     if "PRBOT_REPO" not in os.environ:  # run the command for each repository, or for the one that `review` names
+        ROOT.mkdir(exist_ok=True)
+        # `tick` asks GitHub which repositories there are; the other commands use its answer.
+        names = discover() if cmd == "tick" or not KNOWN.exists() else \
+            [name for name in (read(KNOWN, {}) if APP else REPOS) if not matches(name, ALL.get("skip_repos", []))]
         if cmd == "review" and len(args) == 2:
+            if args[0] not in names:
+                sys.exit(f"not a repository of this bot: {args[0]}")
             names, args = [args[0]], args[1:]
-        elif cmd == "review" and len(REPOS) > 1:
+        elif cmd == "review" and len(names) > 1:
             sys.exit("say which repository: review <owner/name> <number>")
-        else:
-            names = list(REPOS)
-        if unknown := [name for name in names if name not in REPOS]:
-            sys.exit(f"not in config.json: {unknown[0]}")
-        runs = [subprocess.run([sys.executable, __file__, cmd, *args], env={**os.environ, "PRBOT_REPO": name},
-                               capture_output=cmd == "report", text=True) for name in names]
+        runs = [subprocess.Popen([sys.executable, __file__, cmd, *args], env={**os.environ, "PRBOT_REPO": name},
+                                 stdout=subprocess.PIPE if cmd in ("report", "status") else None, text=True)
+                for name in names]
+        out = [r.communicate()[0] or "" for r in runs]
         if cmd == "report":
-            lines = [line for r in runs for line in r.stdout.splitlines() if line.startswith("{")]
+            lines = [line for text in out for line in text.splitlines() if line.startswith("{")]
             print("\n".join(lines) or "Nothing new to report.")
-            sys.stderr.write("".join(r.stderr for r in runs))
+        elif cmd == "status":
+            print("\n\n".join(f"== {name}\n{text.strip()}" for name, text in zip(names, out)))
         # `tick`: 0 when any repository has something to report. The others: the first problem.
-        codes = [r.returncode for r in runs]
+        codes = [r.returncode for r in runs] or [1]
         sys.exit(min(codes) if cmd == "tick" else max(codes))
     DATA.mkdir(parents=True, exist_ok=True)
-    if APP and cmd != "work":  # `work` signs in before each review
+    if APP and cmd != "work":  # `work` signs in before each pass
         app_login()
+    if cmd != "work":
+        refresh_repo_settings()
     if cmd == "status":
         status()
     elif cmd == "tick":

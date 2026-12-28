@@ -11,7 +11,7 @@ Claude only reads the code. Only the script `auto-review/prbot.py` writes to Git
 | `.claude/skills/pr-review-checklist/` | The review checklist |
 | `auto-review/prbot.py` | The reviewer. `prbot.py status` shows its state |
 | `auto-review/config.json` | Settings of every repository |
-| `auto-review/config.local.example.json` | Template of the settings of one server: the App, the paths, and `repos`: the repositories, each with what it does differently |
+| `auto-review/config.local.example.json` | Template of the settings of one server: the App, the paths, and `repos`: what one repository does differently |
 | `auto-review/INSTRUCTIONS.md`, `RE-REVIEW.md` | Review rules, the same for every project |
 | `auto-review/projects/EXAMPLE.md` | Template of the review rules of one project |
 
@@ -33,7 +33,7 @@ Commit statuses read and write. Checks read is needed for a private repository w
 1. Create an empty bot in Orca.
 2. Clone this repository into the bot's folder, `~/.orca/bots/<bot>/`. Keep the files Orca wrote there.
 3. Copy `auto-review/config.local.example.json` to `auto-review/config.local.json`.
-4. Put the App ID, the path of the key, the Claude configuration folder and the repositories into `config.local.json`.
+4. Put the App ID, the path of the key, and the Claude configuration folder into `config.local.json`.
 5. Change the path of `prbot.py` in `SOUL.md` when the bot's folder has another name.
 6. Run `python3 auto-review/prbot.py status`. It must print the settings with no error.
 7. Create the automation:
@@ -56,10 +56,27 @@ files; `context_max_lines` (500) limits their size.
 
 ## Add a repository
 
-1. Install the GitHub App on the repository.
-2. Add `"owner/name": {}` under `repos` in `auto-review/config.local.json`. Put settings that differ into the braces.
-3. Optional: copy `auto-review/projects/EXAMPLE.md` to `auto-review/projects/owner__name.md` and fill it in.
-4. Set `review_prs_after` for it to the number of the newest pull request when the open ones must be skipped.
+Install the GitHub App on the repository. That is all: the next `tick` finds it.
+
+- In a repository found this way, the reviewer looks only at pull requests opened after it was found.
+  `prbot.py review <owner/name> <number>` reviews an older one.
+- `skip_repos` in the settings lists repositories to leave alone (`*` matches any text).
+- `"discover": false` turns this off. Then the reviewer works on the repositories under `repos` in `config.local.json`.
+
+## Settings
+
+Later ones win:
+
+1. `auto-review/config.json`: common settings.
+2. `auto-review/config.local.json`: this server.
+3. `auto-review/data/settings.json`: settings changed while the bot runs, e.g. `{"max_parallel": 3}`.
+4. `.pr-review.json` on the default branch of a reviewed repository: what its team sets for itself. Only `language`,
+   `skip_drafts`, `skip_titles`, `skip_base_branches`, `skip_head_branches`, `skip_authors`, `skip_labels`,
+   `diff_ignore`, `context_files`, `max_findings`, `min_confidence` and `quiet_minutes` are accepted. The file is read
+   again every 15 minutes.
+5. `repos` in `config.local.json`: what the server says about one repository, e.g. `ticket_prefixes`.
+
+`max_parallel` (2) is the number of reviews that run at one time, over all repositories.
 
 ## Update
 
