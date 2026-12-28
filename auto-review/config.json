@@ -1,0 +1,43 @@
+{
+ "review_prs_after": 0,
+ "skip_drafts": true,
+ "dry_run": false,
+ "approve_others": false,
+ "language": "English",
+ "model": "opus",
+ "effort": "high",
+ "quiet_minutes": 1,
+ "approved_label": "",
+ "max_findings": 10,
+ "min_confidence": 7,
+ "suggestions": true,
+ "skip_bots": true,
+ "skip_labels": [
+  "no-review"
+ ],
+ "diff_ignore": [
+  "*.lock",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "*.min.js",
+  "*.min.css",
+  "*.map",
+  "*.snap"
+ ],
+ "approve_block_sensitive": [
+  "Migrations",
+  "Dependencies",
+  "CI and deployment"
+ ],
+ "approve_max_changed_lines": 500,
+ "status_check": "pr-review",
+ "reaction": "eyes",
+ "skip_titles": [
+  "^\\[?wip\\b"
+ ],
+ "skip_base_branches": [],
+ "skip_head_branches": [],
+ "skip_authors": [],
+ "approve_needs_ci": true,
+ "ci_wait_minutes": 10
+}

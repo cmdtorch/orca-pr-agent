@@ -1,0 +1,16 @@
+{
+ "claude_config_dir": "/home/USER/.claude",
+ "github_app": {
+  "app_id": 0,
+  "key": "/home/USER/.config/pr-bot-app/app.pem"
+ },
+ "repos": {
+  "owner/name": {},
+  "owner/other": {
+   "language": "Russian",
+   "ticket_prefixes": [
+    "ABC"
+   ]
+  }
+ }
+}

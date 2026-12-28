@@ -1,0 +1,13 @@
+# Data of this server: state, clones, logs, history
+auto-review/data/
+auto-review/config.local.json
+auto-review/projects/*
+!auto-review/projects/EXAMPLE.md
+__pycache__/
+*.pem
+# Orca writes these
+AGENTS.md
+CLAUDE.md
+MEMORY.md
+memory/
+bot.json
