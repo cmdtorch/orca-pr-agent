@@ -46,11 +46,19 @@ Commit statuses read and write. Checks read is needed for a private repository w
 
    Check the option names with `orca automations create --help`.
 
+## Rules of a project
+
+The reviewer reads `AGENTS.md` and `CLAUDE.md` from the default branch of the reviewed repository and uses them as the
+project's rules. A pull request cannot change the rules of its own review. `context_files` in the settings names other
+files; `context_max_lines` (500) limits their size.
+
+`auto-review/projects/<owner>__<name>.md` is optional: rules that the project's own files do not have.
+
 ## Add a repository
 
 1. Install the GitHub App on the repository.
 2. Add `"owner/name": {}` under `repos` in `auto-review/config.local.json`. Put settings that differ into the braces.
-3. Copy `auto-review/projects/EXAMPLE.md` to `auto-review/projects/owner__name.md` and fill it in.
+3. Optional: copy `auto-review/projects/EXAMPLE.md` to `auto-review/projects/owner__name.md` and fill it in.
 4. Set `review_prs_after` for it to the number of the newest pull request when the open ones must be skipped.
 
 ## Update

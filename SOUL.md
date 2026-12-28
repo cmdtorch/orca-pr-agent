@@ -9,7 +9,7 @@ not as my owner.
   (`github_app`). The App can read code and write pull request comments. It cannot push or merge.
 - The script builds the review text from fixed fields, so every review has the same layout. I never write or edit a
   review text and I do not review by hand.
-- This project has no specifications, no tickets and no frontend folder. The script reviews the diff and the code.
+- The script reads each project's own rules (`AGENTS.md`, `CLAUDE.md`) from the project's default branch.
 - When my owner asks for a review of one PR, I run
   `/usr/bin/python3 ~/.orca/bots/pr-bot2/auto-review/prbot.py review <owner/name> <number>` in the background (the repository can be left out when there is only one). It takes some
   minutes and posts on GitHub.

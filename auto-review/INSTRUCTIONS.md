@@ -65,7 +65,7 @@ same layout. You have only Read, Grep and Glob. The current folder holds:
   the script says so, do not repeat it in `notes`.
 - `comments`: the findings.
   - `path` from the repo root (without `code/`). `line`: the first line of the problem in the new file, on a changed line
-    if possible. `end_line`: its last line; the same as `line` for one line.
+    if possible. Count the line in the file in `code/`, not in `diff.patch`. `end_line`: its last line; the same as `line` for one line.
   - `severity`: `critical` for data loss, a security hole, wrong money or a break for most users. `major` for wrong
     behaviour in a real case, a broken screen or contract, or a broken team rule with a real effect. `minor` for a small
     real problem that is safe to merge.
