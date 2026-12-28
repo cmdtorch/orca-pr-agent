@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 """Automatic PR review. Claude only reads code; only this script writes to GitHub.
 
-tick             Orca runs this every 5 minutes (as the automation's precheck). If a new pull request, or new
+tick             A timer runs this every 5 minutes. If a new pull request, or new
                  commits on a reviewed one, wait for a review, it starts one background worker. It exits 0 only when
                  finished reviews, or merged and closed pull requests, are not reported yet, so the bot wakes up
                  just to update its cards.
 report           print the reviews and the merged or closed pull requests that were not reported yet, as JSON lines
+cycle            `tick`, then the bookkeeping of `report` with nothing printed: for a timer with no chat to report to
 review <number>  review one pull request now; `review <owner/name> <number>` when config.json has several repositories
 status           show the settings, the last reviews and the end of the log
 
@@ -14,6 +15,7 @@ repository has its own folder in `data/` and its own worker. The environment var
 a process works on; without it, a command runs once for each repository.
 """
 import base64
+import contextlib
 import fcntl
 from fnmatch import fnmatchcase
 import json
@@ -103,7 +105,7 @@ DATA = Path(os.environ.get("PRBOT_DATA", ROOT / FOLDER))  # tests use their own 
 # A repository found through the App gets reviews only for pull requests opened after it was found.
 SINCE = (read(KNOWN, {}).get(REPO) or {}).get("since")
 # `.pr-review.json` on the default branch of a repository: what its team sets for itself. Only these settings, each of
-# this type. Approval, limits, tickets and the App stay with the server.
+# this type. Approval, limits and the App stay with the server.
 REPO_FILE = ".pr-review.json"
 REPO_KEYS = {"language": str, "skip_drafts": bool, "skip_titles": list, "skip_base_branches": list,
              "skip_head_branches": list, "skip_authors": list, "skip_labels": list, "diff_ignore": list,
@@ -137,12 +139,6 @@ CLOSED = DATA / "closed.json"  # merged or closed pull requests already reported
 CLONE = DATA / "repo"
 SPECS = DATA / "specs-repo"
 FRONTEND = DATA / "frontend-repo"
-ORCA = str(Path.home() / ".config/orca/cli/bin/orca")
-# Jira keys of this project, the longest prefix first, e.g. ["LEG", "LE"]. None: the project has no tickets.
-PREFIXES = CFG.get("ticket_prefixes") or []
-TICKET = re.compile(rf"\b({'|'.join(map(re.escape, PREFIXES))})[-_ ]?(\d{{2,5}})\b", re.I)
-MAX_TICKETS = 5
-IMAGE = re.compile(r"data:image/(png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=\s]+)")
 STATE = DATA / "state.json"
 LOG = DATA / "log.txt"
 MAX_ATTEMPTS = 3  # per head commit
@@ -152,7 +148,7 @@ HISTORY = DATA.parent / "history.jsonl"  # one line per published review of any 
 # The fixed words of a review. The script writes them, so every review has the same layout.
 SEVERITY = {"critical": "Critical", "major": "Major", "minor": "Minor"}
 CATEGORY = {"bug": "Bug", "security": "Security", "data": "Data", "performance": "Performance", "api": "API contract",
-            "spec": "Specification", "ticket": "Ticket", "tests": "Tests", "rules": "Team rule"}
+            "spec": "Specification", "tests": "Tests", "rules": "Team rule"}
 TESTS = {"yes": "Added or updated", "no": "Missing", "not_needed": "Not needed"}
 EARLIER = {"fixed": "Fixed", "open": "Still open", "answered": "Answered"}
 STRINGS = {"type": "array", "items": {"type": "string"}}
@@ -164,11 +160,6 @@ SCHEMA = {
         "effort": {"type": "integer"},
         "tests": {"enum": list(TESTS)},
         "security": {"type": "string"},
-        "tickets": {"type": "array", "items": {
-            "type": "object",
-            "properties": {"key": {"type": "string"}, "done": STRINGS, "missing": STRINGS, "check": STRINGS},
-            "required": ["key", "done", "missing", "check"],
-        }},
         "specs": STRINGS,
         "earlier": {"type": "array", "items": {
             "type": "object",
@@ -190,7 +181,7 @@ SCHEMA = {
         "ready": {"type": "boolean"},
         "before_merge": {"type": "string"},
     },
-    "required": ["summary", "risk", "effort", "tests", "security", "tickets", "specs", "comments", "notes",
+    "required": ["summary", "risk", "effort", "tests", "security", "specs", "comments", "notes",
                  "whole_diff_read", "ready", "before_merge"],
 }
 # Places a reviewer looks at first, found without a model (after PR-Agent's risk checks). `*` also matches `/`.
@@ -564,43 +555,8 @@ def add_specs(work):
     return git("rev-parse", "--short", "origin/main", cwd=SPECS).strip()
 
 
-def ticket_keys(pr):
-    """Keys from the title and the branch; from the body only when those name none."""
-    def find(text):
-        return list(dict.fromkeys(f"{a.upper()}-{n}" for a, n in TICKET.findall(text or "")))
-    return (find(f"{pr['title']} {pr['headRefName']}") or find(pr["body"]))[:MAX_TICKETS]
-
-
-def add_tickets(work, keys):
-    """`tickets/<key>.json` from Jira, read only. Returns the keys that could not be read."""
-    (work / "tickets").mkdir()
-    failed = []
-
-    def text(key, value):
-        """Jira puts screenshots into the text: save each as a file next to the ticket and leave its name."""
-        def save(m):
-            name = f"{key}-{len(list((work / 'tickets').glob(f'{key}-*'))) + 1}.{m[1]}"
-            (work / "tickets" / name).write_bytes(base64.b64decode(m[2]))
-            return f"tickets/{name}"
-        return IMAGE.sub(save, value or "")
-
-    for key in keys:
-        try:
-            issue = json.loads(run(ORCA, "jira", "issue", key, "--json"))["result"]
-            comments = json.loads(run(ORCA, "jira", "comment", "list", key, "--json"))["result"]
-            data = {"key": key, "type": issue["issueType"]["name"], "status": issue["status"]["name"],
-                    "title": issue["title"], "description": text(key, issue["description"]), "updated": issue.get("updatedAt"),
-                    "comments": [{"at": c.get("createdAt"), "text": text(key, c.get("body"))} for c in comments]}
-        except (RuntimeError, ValueError, KeyError, TypeError) as e:
-            failed.append(key)
-            data = {"key": key, "error": "this ticket could not be read"}
-            log(f"ticket {key} not read: {str(e)[:200]}")
-        (work / "tickets" / f"{key}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    return failed
-
-
-def add_frontend(work, pr, keys):
-    """Fresh frontend code of the same branch in `frontend/`, and its open pull requests for the same tickets."""
+def add_frontend(work, pr):
+    """Fresh frontend code of the same branch in `frontend/`."""
     repo = CFG["frontend_repo"]
     branch = "main" if pr["baseRefName"] == "main" else "dev"
     if not (FRONTEND / ".git").exists():
@@ -612,26 +568,19 @@ def add_frontend(work, pr, keys):
     git("archive", "-o", str(tar), f"origin/{branch}", "src", cwd=FRONTEND)
     run("tar", "-xf", str(tar), "-C", str(work / "frontend"))
     tar.unlink()
-    (work / "pending-frontend").mkdir()
-    prs = json.loads(run("gh", "pr", "list", "-R", repo, "--state", "open", "--limit", "50", "--json",
-                         "number,title,headRefName,body"))
-    for p in prs if keys else []:
-        if set(ticket_keys(p)) & set(keys):
-            diff = run("gh", "pr", "diff", str(p["number"]), "-R", repo)
-            (work / "pending-frontend" / f"pr-{p['number']}.patch").write_text(f"{p['title']}\n\n{diff}")
     return f"{branch} " + git("rev-parse", "--short", f"origin/{branch}", cwd=FRONTEND).strip()
 
 
 def ask_claude(work, pr):
-    checklist = (HOME.parent / ".claude/skills/pr-review-checklist/SKILL.md").read_text()
+    checklist = (HOME / "CHECKLIST.md").read_text()
     s = load()[str(pr["number"])]
     project = HOME / "projects" / f"{FOLDER}.md"  # optional: what the project's own files do not say
     branch, rules = project_rules()
-    plain = not PREFIXES and not CFG.get("specs_repo") and not CFG.get("frontend_repo")
+    plain = not CFG.get("specs_repo") and not CFG.get("frontend_repo")
     prompt = "\n\n".join(part for part in [
         (HOME / "INSTRUCTIONS.md").read_text().replace("{max_findings}", str(CFG.get("max_findings", 10))),
-        plain and "# Project\nThe current folder holds only `diff.patch` and `code/`. This project has no tickets and no "
-        "specifications: skip those steps, leave `tickets` and `specs` empty, and do not mention them in `notes`.",
+        plain and "# Project\nThe current folder holds only `diff.patch` and `code/`. This project has no "
+        "specifications: skip that step, leave `specs` empty, and do not mention specifications in `notes`.",
         project.read_text() if project.exists() else "",
         rules and f"# Rules of this project (its own files on the branch `{branch}`)\n"
         "The team wrote them for the people and the coding agents that change this code. Use them as the project's rules "
@@ -725,7 +674,7 @@ def sensitive_text(found, limit=MAX_SHOWN):
         for label, items in found.items())
 
 
-def settle(answer, unread):
+def settle(answer):
     """Puts the findings in order and checks the verdict. The model's `ready` can only be lowered here, never raised:
     a pull request is ready only when the model says so and no fact below speaks against it."""
     rank = list(SEVERITY)
@@ -736,11 +685,9 @@ def settle(answer, unread):
     answer["earlier"] = [e for e in answer.get("earlier") or [] if e.get("state") in EARLIER]
     answer["effort"] = min(5, max(1, answer["effort"]))
     against = [text for text, yes in [
-        ("a ticket could not be read", unread),  # never approve what could not be compared with its ticket
         ("the diff was not read in full", not answer["whole_diff_read"]),
         ("there are findings", answer["comments"]),
         ("an earlier finding is still open", any(e["state"] == "open" for e in answer["earlier"])),
-        ("the ticket asks for more than the pull request does", any(t.get("missing") for t in answer["tickets"])),
         ("the risk is high", answer["risk"] == "high"),
     ] if yes]
     if against:
@@ -773,13 +720,11 @@ def review(number, asked=False):
                 attempt(number, "reaction", "gh", "api", "-X", "POST", f"repos/{REPO}/issues/{number}/reactions",
                         "-f", f"content={CFG['reaction']}")
             set_status(number, "pending", "Review in progress")
-            # Specifications, tickets and frontend are per project: config.json says which of them this one has.
+            # Specifications and frontend are per project: the settings say which of them this one has.
             specs = add_specs(work) if CFG.get("specs_repo") else None  # a project with specifications: none, no review
             update(number, specs=specs)
-            keys = ticket_keys(pr) if PREFIXES else []
-            unread = add_tickets(work, keys) if PREFIXES else []
-            frontend = add_frontend(work, pr, keys) if CFG.get("frontend_repo") else None
-            log(f"#{number} specs {specs}, frontend {frontend}, tickets {keys or 'none'}, unread {unread or 'none'}")
+            frontend = add_frontend(work, pr) if CFG.get("frontend_repo") else None
+            log(f"#{number} specs {specs}, frontend {frontend}")
             place = slot()
             try:
                 started = time.time()
@@ -789,7 +734,7 @@ def review(number, asked=False):
                 place.close()
             if APP:
                 app_login()  # the wait for a place and the review can take most of the token's hour
-            post(number, settle(answer, unread))
+            post(number, settle(answer))
     except Exception as e:  # keep the worker alive for the next PR; this one is tried again on a later tick
         update(number, status="failed", error=str(e)[:500])
         log(f"#{number} FAILED: {e}")
@@ -1098,10 +1043,6 @@ def review_body(review, s, loose, unsure):
         parts.append(f"**Security:** {security}")
     if s.get("sensitive"):
         parts.append("**Sensitive changes**\n" + sensitive_text(s["sensitive"]))
-    for ticket in review["tickets"]:
-        groups = [("Done", ticket["done"]), ("Missing", ticket["missing"]), ("To check by hand", ticket["check"])]
-        parts.append(f"**Ticket {ticket['key'].strip()}**\n" + "\n".join(
-            f"- {name}:\n" + "\n".join(f"  - {item.strip()}" for item in items) for name, items in groups if items))
     if review["specs"]:
         parts.append("**Compared with**\n" + "\n".join(f"- {item.strip()}" for item in review["specs"]))
     elif CFG.get("specs_repo") and not repeat:
@@ -1231,10 +1172,10 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if "PRBOT_REPO" not in os.environ:  # run the command for each repository, or for the one that `review` names
         ROOT.mkdir(exist_ok=True)
-        if cmd == "tick" and db("select 1 from reviews limit 1") == []:
+        if cmd in ("tick", "cycle") and db("select 1 from reviews limit 1") == []:
             import_history()
         # `tick` asks GitHub which repositories there are; the other commands use its answer.
-        names = discover() if cmd == "tick" or not KNOWN.exists() else \
+        names = discover() if cmd in ("tick", "cycle") or not KNOWN.exists() else \
             [name for name in (read(KNOWN, {}) if APP else REPOS) if not matches(name, ALL.get("skip_repos", []))]
         if cmd == "review" and len(args) == 2:
             if args[0] not in names:
@@ -1266,6 +1207,10 @@ if __name__ == "__main__":
         sys.exit(0 if unreported()[1] or newly_closed() else 1)
     elif cmd == "report":
         report()
+    elif cmd == "cycle":  # for a timer: `tick`, and the bookkeeping of `report` with nothing printed
+        tick()
+        with open(os.devnull, "w") as nowhere, contextlib.redirect_stdout(nowhere):
+            report()
     else:
         with (DATA / "lock").open("w") as lock:
             try:

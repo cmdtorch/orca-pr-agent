@@ -1,0 +1,9 @@
+[Unit]
+Description=PR review bot: look for pull requests to review
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The worker that `cycle` starts must outlive this unit.
+KillMode=process
+ExecStart=/usr/bin/python3 %h/orca-pr-agent/auto-review/prbot.py cycle

@@ -26,6 +26,7 @@ h2 { font-size: 14px; margin: 0 0 12px; }
 select, input, button { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 10px; }
 button { cursor: pointer; }
+td button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
 .grid { display: grid; gap: 12px; }
 .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 12px; }
 .two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); margin-bottom: 12px; }
@@ -185,6 +186,16 @@ function bars(target, items, color) {
 const STATE = {"Ready": "var(--good)", "Not ready": "var(--critical)", "No review yet": "var(--muted)", "Draft": "var(--muted)"};
 const state = text => el("span", {cls: "state"}, el("span", {cls: "dot", style: `background:${STATE[text] || "var(--muted)"}`}), text);
 let current = null;
+function reviewNow(w) {
+  const button = el("button", {type: "button", text: "Review now"});
+  button.onclick = async () => {
+    button.disabled = true;
+    const answer = await fetch("/api/review", {method: "POST", body: JSON.stringify({repo: w.repo, pr: w.pr}),
+      headers: {"Content-Type": "application/json", "X-Dashboard": "1"}});
+    button.textContent = answer.ok ? "Started" : "Not started";
+  };
+  return button;
+}
 
 function render(d) {
   current = d;
@@ -203,8 +214,8 @@ function render(d) {
     items, g => [g.name, g.reviews, g.prs, g.open, g.findings, g.critical, Math.round(100 * g.ready / g.reviews) + "%"]);
   groups($("by-repo"), "Repository", d.by_repo);
   groups($("by-author"), "Author", d.by_author);
-  table($("waiting"), ["Repository", "#PR", "Title", "Author", "State", "#Open for"], d.waiting,
-    w => [w.repo, link("#" + w.pr, w.url), w.title, w.author, state(w.state), hoursText(w.age_hours)]);
+  table($("waiting"), ["Repository", "#PR", "Title", "Author", "State", "#Open for", ""], d.waiting,
+    w => [w.repo, link("#" + w.pr, w.url), w.title, w.author, state(w.state), hoursText(w.age_hours), reviewNow(w)]);
   table($("recent"), ["Time (UTC)", "Repository", "#PR", "Author", "Kind", "Risk", "#Findings", "Verdict"], d.recent,
     r => [r.at.replace("T", " ").slice(0, 16), r.repo, link("#" + r.pr, r.url), r.author, r.repeat ? "Repeat" : "First",
           r.risk, r.findings, state(r.ready ? "Ready" : "Not ready")]);

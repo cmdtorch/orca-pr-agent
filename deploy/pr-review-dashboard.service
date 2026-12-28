@@ -1,0 +1,10 @@
+[Unit]
+Description=PR review bot: dashboard
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/orca-pr-agent/dashboard/server.py
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

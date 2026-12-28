@@ -4,7 +4,7 @@
     python3 dashboard/server.py
 
 It reads the bot's database (`auto-review/data/bot.db`) and writes only its table `settings`. It never talks to GitHub
-and never sees the App's key. `dashboard` in `auto-review/config.local.json` sets where it listens:
+itself. The button "Review now" starts the bot's own command `prbot.py review`. `dashboard` in `auto-review/config.local.json` sets where it listens:
 
     "dashboard": {"host": "127.0.0.1", "port": 8765, "password": ""}
 
@@ -15,6 +15,7 @@ import hmac
 import json
 import sqlite3
 import statistics
+import subprocess
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -183,8 +184,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.guard():
             return
         # Only this page may change settings: a form on another site cannot send JSON with this header.
-        if urlparse(self.path).path != "/api/settings" or self.headers.get("X-Dashboard") != "1":
+        path = urlparse(self.path).path
+        if path not in ("/api/settings", "/api/review") or self.headers.get("X-Dashboard") != "1":
             return self.send(404, {"error": "not found"})
+        if path == "/api/review":
+            return self.review()
         try:
             sent = json.loads(self.rfile.read(min(10_000, int(self.headers.get("Content-Length", "0")))))
             limits = {key: (low, high) for key, _, low, high in FORM}
@@ -197,6 +201,21 @@ class Handler(BaseHTTPRequestHandler):
         saved = prbot.db("insert into settings values (?, ?) on conflict (key) do update set value = excluded.value",
                          many=[(key, json.dumps(value)) for key, value in changes.items()])
         self.send(200 if saved is not None else 500, {"saved": changes} if saved is not None else {"error": "database"})
+
+
+    def review(self):
+        """Starts `prbot.py review` for one open pull request that the bot knows."""
+        try:
+            sent = json.loads(self.rfile.read(min(10_000, int(self.headers.get("Content-Length", "0")))))
+            repo, number = sent["repo"], sent["pr"]
+        except (ValueError, KeyError, TypeError):
+            return self.send(400, {"error": "wrong data"})
+        if type(number) is not int or not rows("select 1 from prs where repo = ? and pr = ? and state = 'OPEN'", repo, number):
+            return self.send(400, {"error": "not an open pull request of this bot"})
+        subprocess.Popen([sys.executable, str(HERE.parent / "auto-review" / "prbot.py"), "review", repo, str(number)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        self.send(200, {"started": f"{repo}#{number}"})
 
 
 if __name__ == "__main__":

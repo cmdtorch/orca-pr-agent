@@ -1,7 +1,3 @@
----
-name: pr-review-checklist
-description: How to review a pull request diff and report risky changes, each with file and line.
----
 
 # Reviewing a pull request
 

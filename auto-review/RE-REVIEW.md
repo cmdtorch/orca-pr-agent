@@ -15,7 +15,7 @@ The pull request was reviewed before and then changed. Three more files are in t
    An earlier finding that only asks to add to or update a specification no longer counts: leave it out of `earlier`
    and do not let it make `ready` false.
 2. Compare the changed behaviour with the specifications again: they can be newer than the last review.
-   The same goes for the tickets and the frontend.
+   The same goes for the frontend.
    Look for new problems, mainly in `changes.patch`, and in code that these changes affect.
 3. `summary`: what changed since the last review, in 1-2 sentences. Do not describe the whole PR again.
    The other fields describe the pull request as it is now.
