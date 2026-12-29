@@ -1,0 +1,8 @@
+.log-time { white-space: nowrap; }
+.log-text { overflow-wrap: anywhere; } /* an error can hold a long path or address */
+
+/* In the table a long entry leaves the other columns their width. A very long name of a repository still breaks. */
+@container (min-width: 761px) {
+  .log-repository { width: max-content; max-width: 240px; }
+  .log-login { min-width: 64px; }
+}

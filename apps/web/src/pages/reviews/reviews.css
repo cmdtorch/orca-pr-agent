@@ -1,0 +1,22 @@
+/* The page of one review. */
+
+.review-head .page-head > div:first-child > p { order: -1; } /* the pull request stands above the title */
+.review-text { max-width: 75ch; white-space: pre-line; }
+
+.review-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.review-facts > div { display: grid; gap: 4px; align-content: start; }
+.review-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.review-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
+.card.review-part { gap: 10px; }
+.review-confidence { flex: none; }
+.review-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }

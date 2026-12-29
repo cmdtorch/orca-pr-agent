@@ -6,10 +6,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..clock import Clock
 from ..web import error_answer
+from ..web_files import is_open
 from .sign_in import COOKIE, use_session
 
 WEBHOOK = "/webhooks/github"  # its signature protects it
-WITHOUT_SESSION = {("POST", "/api/v1/session"), ("POST", WEBHOOK), ("GET", "/health"), ("HEAD", "/health")}
+WITHOUT_SESSION = {("POST", "/api/v1/session"), ("POST", WEBHOOK)}
 READING = {"GET", "HEAD", "OPTIONS"}
 
 
@@ -32,7 +33,7 @@ class AccessControl:
     async def refusal(self, request: Request):
         """The answer to a request that must not reach its route."""
         path = request.scope["path"]
-        if (request.method, path) not in WITHOUT_SESSION:
+        if (request.method, path) not in WITHOUT_SESSION and not is_open(request.method, path):
             token = request.cookies.get(COOKIE)
             signed_in = token and await run_in_threadpool(use_session, self.engine, self.clock, token)
             if not signed_in:

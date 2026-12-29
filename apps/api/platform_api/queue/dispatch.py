@@ -5,6 +5,7 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from ..db.models import PullRequest, Repository, Review, ReviewState
+from .limits import hold_of
 
 LOCK = 7_202_602  # an advisory lock of PostgreSQL: only one `dispatch` counts and starts at one time
 SEND_AGAIN_AFTER = timedelta(seconds=30)
@@ -17,6 +18,9 @@ def dispatch(session: Session, now: datetime, max_parallel: int) -> list[int]:
     The ids also hold each running review that no task has started 30 seconds after its last message: the message was
     lost. A second message is harmless, because `start_attempt` starts a review only once.
 
+    While a limit of the subscription is used up it starts nothing. A lost message still goes out again: `start_attempt`
+    puts its review back.
+
     A review that another transaction changes at this moment is left out. The `dispatch` after that change takes it.
     """
     session.execute(sa.select(sa.func.pg_advisory_xact_lock(LOCK)))
@@ -26,6 +30,9 @@ def dispatch(session: Session, now: datetime, max_parallel: int) -> list[int]:
         .order_by(Review.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)).all()
     for review in lost:
         review.heartbeat_at = now
+    if hold_of(session, now):
+        session.flush()
+        return [review.id for review in lost]
     started = []
     busy = list(session.scalars(sa.select(PullRequest.repository_id).select_from(Review).join(Review.pull_request)
                                 .where(Review.state == ReviewState.RUNNING)))  # one for each running review

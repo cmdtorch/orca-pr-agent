@@ -1,7 +1,7 @@
 """The tables of the product.
 
 - Every time is in UTC and comes from the `Clock` of the caller. The database sets none by itself.
-- Nothing deletes repositories, pull requests, reviews, attempts, steps, findings or log entries.
+- Nothing deletes repositories, pull requests, reviews, attempts, steps, findings, weeks of the subscription or log entries.
 """
 from datetime import datetime
 from enum import StrEnum
@@ -105,6 +105,12 @@ class PullRequestState(StrEnum):
     CLOSED = "closed"  # without a merge
 
 
+class Reaction(StrEnum):
+    """The names of GitHub for the reactions of the bot."""
+    EYES = "eyes"  # the review waits
+    ROCKET = "rocket"  # the review runs
+
+
 class PullRequest(Base):
     """What GitHub said last about a pull request."""
     __tablename__ = "pull_requests"
@@ -120,6 +126,11 @@ class PullRequest(Base):
     opened_at: Mapped[datetime]
     merged_at: Mapped[datetime | None]
     closed_at: Mapped[datetime | None]  # also set for a merged one, as GitHub does
+
+    # What GitHub shows now from the bot. It changes only after GitHub took the change.
+    reaction: Mapped[Reaction | None] = mapped_column(one_of(Reaction, "reaction"))
+    late_comment_id: Mapped[int | None] = mapped_column(sa.BigInteger)  # GitHub's number of the comment on the delay
+    late_comment: Mapped[str | None]  # the text of this comment
 
     repository: Mapped[Repository] = relationship()
 
@@ -146,6 +157,7 @@ class Review(Base):
     # The place in the queue: order by `requested_at` (nulls last), `queued_at`, `id`.
     queued_at: Mapped[datetime]  # when it came in; the lists of reviews use it too. A new attempt does not change it
     requested_at: Mapped[datetime | None]  # the last request of a team lead; empty: nobody asked
+    requested_by: Mapped[str | None]  # the login of the team lead of `requested_at`
     not_before: Mapped[datetime | None]  # end of the quiet time or of the pause after a failed attempt
     attempt_count: Mapped[int] = mapped_column(default=0)  # since the last request; `attempts` holds all of them
 
@@ -158,6 +170,7 @@ class Review(Base):
     # True while the bot's status of the commit is `pending`. In a review that ended as `cancelled` it says that the
     # status `error` is still to be set, so a restart does not lose it.
     status_pending: Mapped[bool] = mapped_column(default=False)
+    late_status: Mapped[str | None]  # the text about the delay that the status of the commit has now
 
     # The end.
     finished_at: Mapped[datetime | None]  # of `done`, `failed` and `cancelled`
@@ -197,6 +210,7 @@ class Attempt(Base):
     started_at: Mapped[datetime]
     finished_at: Mapped[datetime | None]
     error: Mapped[str | None]
+    tokens: Mapped[int | None]  # read and written, with the cache; empty: unknown, which is not 0
 
     review: Mapped[Review] = relationship(back_populates="attempts")
     steps: Mapped[list["Step"]] = relationship(order_by="Step.at")
@@ -233,6 +247,34 @@ class Finding(Base):
     file: Mapped[str]
     line: Mapped[int]
     confirmed: Mapped[bool]  # False: the confidence was below `min_confidence` when the review ran
+
+
+# The limits of the subscription
+
+
+class LimitName(StrEnum):
+    FIVE_HOUR = "five_hour"
+    WEEK = "week"
+    OTHER = "other"  # only after a refusal that names neither window
+
+
+class SubscriptionLimit(Base):
+    """The last known state of a limit. A limit without a row was not reported yet."""
+    __tablename__ = "subscription_limits"
+
+    name: Mapped[LimitName] = mapped_column(one_of(LimitName, "name"), primary_key=True)
+    used_percent: Mapped[int]  # rounded down: 100 means used up
+    resets_at: Mapped[datetime | None]  # empty: unknown
+    reported_at: Mapped[datetime]  # of the last report or refusal
+    reported: Mapped[bool] = mapped_column(default=False)  # False: the 100% come from a refusal only
+
+
+class LimitWeek(Base):
+    """The highest reported percentage of a week. Reset times that differ by less than an hour are one week."""
+    __tablename__ = "limit_weeks"
+
+    resets_at: Mapped[datetime] = mapped_column(primary_key=True)  # the week began 7 days before it
+    used_percent: Mapped[int]
 
 
 # The log and the technical data
@@ -274,3 +316,4 @@ class WorkerHeartbeat(Base):
 
     id: Mapped[int] = mapped_column(sa.CheckConstraint("id = 1", name="one_row"), primary_key=True, autoincrement=False)
     at: Mapped[datetime]
+    max_parallel: Mapped[int | None]  # the value that the worker uses; empty: it has not said it yet

@@ -36,6 +36,7 @@ class RepositoryAnswer(BaseModel):
     name: str
     is_on: bool
     turned_off_by: Literal["team_lead", "server_file"] | None  # the server file, when both did
+    own_rules: int  # how many settings the team leads have set for this repository alone
 
 
 class Setting(BaseModel):
@@ -66,13 +67,14 @@ class TeamValues(BaseModel):
 @router.get("/repositories")
 def list_repositories(session: DbSession, settings: SettingsOfServer) -> list[RepositoryAnswer]:
     """All repositories of the App, by name."""
-    installed = repositories.installed(session)
+    installed, own_rules = repositories.installed(session), _own_rules(session)
     session.rollback()  # no transaction stays open while the reviewer works
     skip_repos = _skip_repos(settings)
     answers = []
-    for name, (_, is_on) in installed.items():
+    for name, (id, is_on) in installed.items():
         by = "server_file" if repositories.is_skipped(name, skip_repos) else None if is_on else "team_lead"
-        answers.append(RepositoryAnswer(name=name, is_on=by is None, turned_off_by=by))
+        answers.append(RepositoryAnswer(name=name, is_on=by is None, turned_off_by=by,
+                                        own_rules=own_rules.get(id, 0)))
     return answers
 
 
@@ -85,7 +87,8 @@ def turn_off(owner: str, name: str, session: DbSession, clock: ClockOfServer, se
         for review in changes.turn_off_repository(session, repository.id, clock()):
             repositories.log_cancelled(session, review, clock())
         _add_log(session, clock, settings, me, "The repository was turned off", repository.id)
-    answer = RepositoryAnswer(name=repository.name, is_on=False, turned_off_by="team_lead")
+    answer = RepositoryAnswer(name=repository.name, is_on=False, turned_off_by="team_lead",
+                              own_rules=_own_rules(session).get(repository.id, 0))
     session.commit()
     wake_worker(settings)  # the status of a review that waited between two attempts
     return answer
@@ -102,10 +105,17 @@ def turn_on(owner: str, name: str, session: DbSession, clock: ClockOfServer, set
     if not repository.is_on:
         repository.is_on = True
         _add_log(session, clock, settings, me, "The repository was turned on", id)
-    answer = RepositoryAnswer(name=repository.name, is_on=True, turned_off_by=None)
+    answer = RepositoryAnswer(name=repository.name, is_on=True, turned_off_by=None,
+                              own_rules=_own_rules(session).get(repository.id, 0))
     session.commit()
     wake_worker(settings, SWEEP)  # it finds what was opened while the repository was off
     return answer
+
+
+def _own_rules(session: DbSession) -> dict[int, int]:
+    """{id of a repository: number of its own settings}, without the repositories that have none."""
+    owner = RepositorySetting.repository_id
+    return {id: count for id, count in session.execute(sa.select(owner, sa.func.count()).group_by(owner))}
 
 
 # Settings

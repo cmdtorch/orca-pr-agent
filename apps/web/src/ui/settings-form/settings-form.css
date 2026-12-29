@@ -1,0 +1,25 @@
+/* name and hint | field | place of the value | Remove */
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px 170px 90px;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.setting:last-child { border-bottom: 0; }
+.setting-name, .setting-value { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.setting-name > label { justify-self: start; font-weight: 600; }
+.setting textarea { field-sizing: content; max-height: 60vh; } /* a long expression goes over several lines */
+
+/* The place stands below the name, and Remove below the field. */
+@media (max-width: 1100px) {
+  .setting { grid-template-columns: minmax(0, 1fr) minmax(0, 240px); gap: 8px 16px; }
+  .setting-remove:empty { display: none; }
+}
+
+/* A phone: one below the other, with the place and Remove in one line. */
+@media (max-width: 800px) {
+  .setting { grid-template-columns: minmax(0, 1fr) auto; }
+  .setting-name, .setting-value, .setting > .skeleton { grid-column: 1 / -1; }
+}

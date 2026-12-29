@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,41 @@ def finding(severity="minor", **changes):
     """One finding for `answer(comments=[...])`. The default place is a line that `Bot.open_pr` adds by default."""
     return {"path": "app.py", "line": 1, "end_line": 1, "severity": severity, "category": "bug",
             "title": "Wrong greeting", "body": "The text is wrong.", "confidence": 9} | changes
+
+
+def rate_limits(five_hour=0.32, week=0.18, **changes):
+    """What a `rate_limit_event` says: a real one of claude 2.1.355, shortened and with other times. `five_hour` and
+    `week`: the used share. The windows end on 10 January 2026 at 14:00 and on 15 January at 09:00, in UTC."""
+    ends = {"five_hour": 1768053600, "seven_day": 1768467600}
+    return {"status": "allowed", "resetsAt": ends["five_hour"], "rateLimitType": "five_hour",
+            "overageStatus": "rejected", "overageDisabledReason": "out_of_credits", "isUsingOverage": False,
+            "unifiedWindows": {name: {"utilization": used, "resetsAt": ends[name], "status": "allowed"}
+                               for name, used in (("five_hour", five_hour), ("seven_day", week))}} | changes
+
+
+def model_usage(read=2, wrote=4, from_cache=649, to_cache=2771, model="claude-haiku-5-5"):
+    """The field `modelUsage` of a result, for one model. The default numbers are real ones."""
+    return {model: {"inputTokens": read, "outputTokens": wrote, "cacheReadInputTokens": from_cache,
+                    "cacheCreationInputTokens": to_cache, "webSearchRequests": 0, "costUSD": 0.00056289,
+                    "contextWindow": 1000000, "maxOutputTokens": 128000}}
+
+
+def refusal(text="You've hit your weekly limit", **changes):
+    """A result of `claude` that a used-up limit refused. Nobody has recorded a real one: the fields are those of other
+    errors of the API, and the text is one that the program contains."""
+    return {"subtype": "success", "is_error": True, "api_error_status": 429, "result": text, "modelUsage": {}} | changes
+
+
+def stream(result, limits=None):
+    """What `claude --output-format stream-json --verbose` prints: one JSON object on each line. `limits`: what
+    `rate_limits` gives, or None when the model reports no limits."""
+    return "".join(json.dumps(message) + "\n" for message in [
+        {"type": "system", "subtype": "init", "tools": ["Read", "Grep", "Glob"], "model": "claude-haiku-5-5"},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "I read it."}]}},
+        *([{"type": "rate_limit_event", "rate_limit_info": limits}] if limits else []),
+        *([{"type": "result", "subtype": "success", "is_error": False, "api_error_status": None} | result]
+          if result else []),
+        {"type": "system", "subtype": "session_state_changed", "state": "idle"}])
 
 
 class Clock:
@@ -135,7 +171,7 @@ class PullRequest:
         self.created_at, self.additions, self.deletions = created_at or bot.clock.iso(), additions, deletions
         self.state, self.merged_at, self.closed_at = "OPEN", None, None
         self.reviews = []  # as the bot published them: id, user, state, commit_id, body, comments, html_url
-        self.line_comments, self.comments = [], []  # oldest first
+        self.line_comments, self.comments, self.reactions = [], [], []  # oldest first
         self.resolved = {}  # {id of the first comment of a discussion: who resolved it}
         if not self.origin.has(f"refs/heads/{base}"):
             self.origin.git("branch", base, "main")
@@ -184,6 +220,17 @@ class PullRequest:
         self.comments.append(self.github.new_comment(user, text))
         return self.comments[-1]
 
+    def react(self, user, content):
+        """`user` reacts to the pull request: "eyes", "rocket", ... GitHub keeps one of a kind for each user."""
+        found = next((r for r in self.reactions if (r["user"]["login"], r["content"]) == (user, content)), None)
+        if not found:
+            found = {"id": self.github.new_id(), "user": {"login": user}, "content": content}
+            self.reactions.append(found)
+        return found
+
+    def reactions_of(self, user):
+        return [r["content"] for r in self.reactions if r["user"]["login"] == user]
+
     def line_comment(self, user, text, path="app.py", line=1, reply_to=None):
         """A line comment. The comments of a published review are in `line_comments` too."""
         self.line_comments.append(self.github.new_comment(user, text) | {"path": path, "line": line}
@@ -226,9 +273,13 @@ class GitHub:
         ("read status", "GET", r"commits/(\w+)/status"), ("set status", "POST", r"statuses/(\w+)"),
         ("reviews", "GET", r"pulls/(\d+)/reviews"), ("publish", "POST", r"pulls/(\d+)/reviews"),
         ("dismiss", "PUT", r"pulls/(\d+)/reviews/(\d+)/dismissals"), ("line comments", "GET", r"pulls/(\d+)/comments"),
-        ("comments", "GET", r"issues/(\d+)/comments"), ("reaction", "POST", r"issues/(\d+)/reactions"),
+        ("comments", "GET", r"issues/(\d+)/comments"), ("comment", "POST", r"issues/(\d+)/comments"),
+        ("change comment", "PATCH", r"issues/comments/(\d+)"), ("delete comment", "DELETE", r"issues/comments/(\d+)"),
+        ("reactions", "GET", r"issues/(\d+)/reactions"), ("reaction", "POST", r"issues/(\d+)/reactions"),
+        ("delete reaction", "DELETE", r"issues/(\d+)/reactions/(\d+)"),
         ("add label", "POST", r"issues/(\d+)/labels"), ("remove label", "DELETE", r"issues/(\d+)/labels/(.+)")]
-    WRITES = {"set status", "publish", "dismiss", "reaction", "add label", "remove label"}
+    WRITES = {"set status", "publish", "dismiss", "comment", "change comment", "delete comment", "reaction",
+              "delete reaction", "add label", "remove label"}
     NAMES = {name for name, _, _ in API} | {"pr list", "pr view", "user", "repository", "threads"}
 
     def __init__(self, bot):
@@ -244,6 +295,11 @@ class GitHub:
         """The calls with this name fail with `text`: the next `times` calls, or all of them."""
         assert name in self.NAMES, name
         self.failures[name] = [text, times]
+
+    @property
+    def login(self):
+        """The login of the bot in its comments and reactions: that of an App has an ending."""
+        return f"{ME}[bot]" if self.bot.app else ME
 
     def heal(self, name):
         self.failures.pop(name)
@@ -293,6 +349,7 @@ class GitHub:
         if cmd[1] != "api":
             self.unknown(cmd)
         method, path, fields, headers, jq, rest = None, "", {}, [], None, iter(cmd[2:])
+        all_pages = "--paginate" in cmd
         for word in rest:
             if word == "-X":
                 method = next(rest)
@@ -311,7 +368,7 @@ class GitHub:
                 self.unknown(cmd)
         method = method or ("POST" if fields else "GET")
         path, _, query = path.partition("?")
-        query = {k: v[0] for k, v in parse_qs(query).items()}
+        query = {k: v[0] for k, v in parse_qs(query).items()} | {"all_pages": all_pages}
         if (path, method, jq) == ("user", "GET", ".login"):
             return "user", lambda: ME + "\n"
         if (path, method, jq) == (f"repos/{REPO}", "GET", ".default_branch"):
@@ -348,7 +405,22 @@ class GitHub:
             self.statuses.setdefault(args[0], []).append(
                 Status(fields["context"], fields["state"], fields["description"], fields.get("target_url", "")))
             return {}
+        if name in ("change comment", "delete comment"):
+            return self.change_comment(cmd, int(args[0]), fields.get("body"))
         pr = self.prs[int(args[0])]
+        if name in ("comments", "reactions"):  # without `--paginate` GitHub gives only the first page
+            found = pr.comments if name == "comments" else pr.reactions
+            return found if query["all_pages"] else found[:int(query.get("per_page", 30))]
+        if name == "comment":
+            return pr.comment(self.login, fields["body"])
+        if name == "reaction":
+            return pr.react(self.login, fields["content"])
+        if name == "delete reaction":
+            found = next((r for r in pr.reactions if r["id"] == int(args[1])), None)
+            if not found:
+                self.error(cmd, "gh: Not Found (HTTP 404)")
+            pr.reactions.remove(found)
+            return ""
         if name == "reviews":
             return pr.reviews
         if name == "publish":
@@ -358,8 +430,6 @@ class GitHub:
             self.dismissed.append(int(args[1]))
         elif name == "line comments":
             return pr.line_comments[::-1]
-        elif name == "comments":
-            return pr.comments
         elif name == "add label":
             pr.labels.append(fields["labels[]"])
         elif name == "remove label":
@@ -367,6 +437,18 @@ class GitHub:
                 self.error(cmd, "gh: Label does not exist (HTTP 404)")
             pr.labels.remove(args[1])
         return {}
+
+    def change_comment(self, cmd, number, text):
+        """Changes the general comment with this id, or deletes it when `text` is None."""
+        for pr in self.prs.values():
+            for comment in pr.comments:
+                if comment["id"] == number:
+                    if text is None:
+                        pr.comments.remove(comment)
+                        return ""
+                    comment["body"] = text
+                    return comment
+        self.error(cmd, "gh: Not Found (HTTP 404)")
 
     def publish(self, pr, data, cmd):
         if data["event"] == "APPROVE" and pr.author == ME:
@@ -451,16 +533,30 @@ class Reviewer:
 
     def __init__(self, bot):
         self.bot, self.answer, self.error, self.calls = bot, answer(), None, []
-        self.output = None  # what `claude` prints when it fails
+        self.output = None  # the result of `claude` when it fails, for example `refusal()`
+        self.limits = self.usage = None  # what `rate_limits` and `model_usage` give; None: the model does not report it
+        self.reply = "OK"  # the answer to a question without a schema
 
     def run(self, cmd, input, cwd, **_):
         files = {f.name: f.read_text() for f in sorted(Path(cwd).iterdir()) if f.is_file()}
         self.calls.append(ReviewerCall(input, list(cmd), files, copy.deepcopy(self.bot.github.statuses)))
-        if self.output:
-            return subprocess.CompletedProcess(cmd, 1, json.dumps(self.output), "")
+        if cmd[cmd.index("--output-format") + 1] != "stream-json" or "--verbose" not in cmd:
+            self.bot.problem(f"claude is not asked for a stream: {cmd}")
         if self.error:
-            return subprocess.CompletedProcess(cmd, 1, "", self.error)
-        return subprocess.CompletedProcess(cmd, 0, json.dumps({"structured_output": self.answer}), "")
+            return subprocess.CompletedProcess(cmd, 1, stream(None, self.limits), self.error)
+        given = {"structured_output": self.answer} if "--json-schema" in cmd else {"result": self.reply}
+        usage = {"modelUsage": self.usage} if self.usage is not None else {}
+        return subprocess.CompletedProcess(cmd, 1 if self.output else 0, stream((self.output or given) | usage, self.limits), "")
+
+
+def stop_server(server, thread):
+    """Closes the listening socket `server` after the end of `thread`, which accepts its connections. `close` alone does
+    not wake the thread: it goes on waiting on the number of the socket. The next test gets the same number for its own
+    server, and the old thread can take a connection of it and answer from a folder that is gone."""
+    server.shutdown(socket.SHUT_RDWR)  # `accept` fails now
+    thread.join(30)
+    assert not thread.is_alive(), "the thread of the server has not ended"
+    server.close()
 
 
 class Bot:
@@ -531,7 +627,8 @@ class Bot:
             prbot.app_api, prbot.app_jwt = self.app.api, lambda: "jwt"
         prbot.time = self.clock
         prbot.subprocess = types.SimpleNamespace(run=self.run_program, Popen=self.start_worker, PIPE=subprocess.PIPE,
-                                                 DEVNULL=subprocess.DEVNULL)
+                                                 DEVNULL=subprocess.DEVNULL,
+                                                 TimeoutExpired=subprocess.TimeoutExpired)
         return prbot
 
     def run_program(self, cmd, **options):

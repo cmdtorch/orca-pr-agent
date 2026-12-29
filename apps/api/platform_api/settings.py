@@ -13,6 +13,7 @@ import sqlalchemy as sa
 REQUIRED = ("GITHUB_APP_ID", "GITHUB_APP_KEY_FILE", "GITHUB_WEBHOOK_SECRET", "POSTGRES_PASSWORD",
             "CLAUDE_CODE_OAUTH_TOKEN", "PUBLIC_URL")
 REVIEWER = Path(__file__).resolve().parents[3] / "auto-review" / "bridge.py"  # in a copy of the repository
+WEB_FILES = Path(__file__).resolve().parents[3] / "apps" / "web" / "dist"  # in a copy of the repository, after a build
 
 
 class SettingsError(Exception):
@@ -37,6 +38,7 @@ class Settings:
     redis_url: str
     reviewer_path: Path  # of bridge.py
     reviewer_data: Path | None  # the folder for the data of all repositories; empty: `data` next to bridge.py
+    web_files: Path  # the folder of the built web interface. Without it the server has no pages
 
     @property
     def database_url(self) -> sa.URL:
@@ -77,6 +79,7 @@ def load_settings(environ: Mapping[str, str]) -> Settings:
         redis_url=environ.get("REDIS_URL") or "redis://redis:6379/0",
         reviewer_path=Path(environ.get("REVIEWER_PATH") or REVIEWER),
         reviewer_data=Path(environ["REVIEWER_DATA"]) if environ.get("REVIEWER_DATA") else None,
+        web_files=Path(environ.get("WEB_FILES") or WEB_FILES),
     )
 
 

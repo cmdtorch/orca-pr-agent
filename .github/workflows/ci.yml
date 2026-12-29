@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+# A new push stops the older run of its branch. On main each run has a group of its own, so all of them end.
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # with `pipefail`, which the default shell does not have
+
+env:
+  UV_LOCKED: 1 # an old uv.lock is an error
+
+jobs:
+  python:
+    name: Python tests (${{ matrix.part }})
+    # The push has already started the checks of a pull request from this repository.
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.9 # this and Python as in deploy/Dockerfile
+          python-version: '3.13'
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: uv sync
+      - run: npm --prefix apps/web ci --ignore-scripts # test_api_types.py needs the generator of the types
+      # The slowest file is the first part, and the others share all other files. The job "containers" runs
+      # test_installation.py.
+      - name: Tests of this part
+        env:
+          PART: ${{ strategy.job-index }} # from 0
+          PARTS: ${{ strategy.job-total }}
+        run: |
+          find tests apps/api/tests \( -name 'test_*.py' -o -name '*_test.py' \) ! -name test_installation.py | LC_ALL=C sort |
+            awk -v part="$PART" -v parts="$PARTS" '(/\/test_dev\.py$/ ? 0 : 1 + n++ % (parts - 1)) == part' |
+            xargs --verbose uv run pytest --durations=10
+
+  web:
+    name: Web interface
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm --prefix apps/web ci --ignore-scripts
+      - name: Types, linter and build
+        run: npm --prefix apps/web run check
+      - run: npm --prefix apps/web exec -- playwright install --with-deps --only-shell chromium
+      - name: Tests
+        run: npm --prefix apps/web test
+
+  containers:
+    name: Containers
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.9
+          python-version: '3.13'
+          cache-dependency-glob: uv.lock
+      - run: uv sync
+      - name: Build and start the containers
+        run: |
+          uv run pytest apps/api/tests/test_installation.py -rs | tee "$RUNNER_TEMP/tests.txt"
+          if grep '^SKIPPED' "$RUNNER_TEMP/tests.txt"; then
+            echo '::error::A test was skipped. This job must run all of them'
+            exit 1
+          fi
+
+  e2e:
+    name: Browser tests
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.9
+          python-version: '3.13'
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            e2e/package-lock.json
+      - run: uv sync # here, because Playwright waits only 2 minutes for the product
+      - run: npm --prefix apps/web ci --ignore-scripts
+      - run: npm --prefix e2e ci --ignore-scripts
+      - run: npm --prefix e2e exec -- playwright install --with-deps --only-shell chromium
+      # All files except screens.spec.ts: it only saves images for a comparison by eye. `sed` hides what a test typed.
+      - name: Tests
+        working-directory: e2e
+        env:
+          DEV_DATABASE_URL: '' # the embedded database
+        run: |
+          npx playwright test '/(?!screens)[^/]+$' --reporter=list --trace=off 2>&1 |
+            sed -uE 's/(fill\(|value=)"[^"]*"/\1"***"/g' | tee report.txt
+      # Only these files: traces, error-context.md and the HTML report hold the passwords that the tests typed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-tests
+          path: |
+            e2e/report.txt
+            e2e/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7

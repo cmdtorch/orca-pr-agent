@@ -403,6 +403,7 @@ def test_an_event_waits_while_github_does_not_answer(github, shop, full_server, 
     assert calls() == 1
     clock.advance(seconds=30)
     until(lambda: calls() == 2)
+    until(lambda: not full_server.running.worker.events._handling)  # the next pause begins at the end of the call
     clock.advance(seconds=59)
     look()
     assert calls() == 2
@@ -517,7 +518,7 @@ def test_the_app_is_installed(github, full_server, handled, reviews, session, cl
         ("acme/api", True, installed, None), (SHOP, True, installed, None)]
     assert rows(reviews()) == [(4, "a", WAITING)]
     assert [entry for entry in read(client, "repositories") if entry["name"] != full_server.OTHER] == [
-        {"name": name, "is_on": True, "turned_off_by": None} for name in ("acme/api", SHOP)]
+        {"name": name, "is_on": True, "turned_off_by": None, "own_rules": 0} for name in ("acme/api", SHOP)]
     assert [(entry["repository"], entry["number"], entry["state"]) for entry in read(client, "queue")] == [
         (full_server.OTHER, 1, "running"), (SHOP, 4, "waiting")]
     entry = session.scalars(sa.select(LogEntry).filter_by(repository_id=found[1].id)).first()

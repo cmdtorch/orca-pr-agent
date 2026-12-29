@@ -1,0 +1,9 @@
+/* Two classes: the rule counts whatever comes first, this file or the common styles. */
+.card.overview-number { gap: 4px; }
+.overview-number > :first-child { font-weight: 600; }
+.overview-bars { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.overview-bars.grid-2 { column-gap: 32px; }
+.overview-bars > li { display: grid; gap: 4px; }
+.card.overview-severity { grid-template-rows: auto 1fr; align-content: stretch; }
+.overview-severity > .overview-bars { align-content: space-evenly; }
+.overview-chart-skeleton { display: flex; align-items: flex-end; justify-content: space-around; gap: 12px; height: 200px; }

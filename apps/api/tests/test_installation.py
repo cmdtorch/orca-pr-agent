@@ -128,6 +128,29 @@ def test_the_commands_of_the_containers():
     assert SERVICES["api"]["build"] == SERVICES["worker"]["build"] == SERVICES["scheduler"]["build"]
 
 
+def test_the_image_builds_the_web_interface_and_holds_only_its_files(required_environment):
+    """The last stage has no Node.js: it takes the built folder, to the place where the server looks for it."""
+    stages = re.split(r"^FROM ", (ROOT / "deploy" / "Dockerfile").read_text(), flags=re.MULTILINE)[1:]
+    web = next(stage for stage in stages if stage.splitlines()[0].endswith(" AS web"))
+    assert re.match(r"node:22[\w.-]* AS web\n", web)
+    commands = re.findall(r"^(?:WORKDIR|COPY|RUN) .*", web, re.MULTILINE)
+    assert commands == [
+        "WORKDIR /web", "COPY apps/web/package.json apps/web/package-lock.json ./", "RUN npm ci --ignore-scripts",
+        "COPY apps/web ./", "RUN npm run build"]
+    last = stages[-1]
+    assert [line for line in last.splitlines() if "web" in line and not line.startswith("#")] == [
+        "COPY --from=web /web/dist apps/web/dist"]
+    assert "WORKDIR /app\n" in last
+    assert load_settings(required_environment).web_files == ROOT / "apps" / "web" / "dist"
+
+
+def test_the_sources_of_the_web_interface_come_into_the_build():
+    allowed = {line[1:] for line in (ROOT / ".dockerignore").read_text().splitlines() if line.startswith("!apps/web")}
+    assert allowed == {f"apps/web/{name}" for name in (
+        "package.json", "package-lock.json", "vite.config.ts", "index.html", "src")}
+    assert [name for name in allowed if not (ROOT / name).exists()] == []
+
+
 # Wrong settings stop the start
 
 
@@ -183,7 +206,7 @@ class Installation:
 
     def __init__(self, folder, port):
         self.folder, self.name = folder / "copy", f"pr-review-test-{uuid.uuid4().hex[:12]}"
-        skipped = shutil.ignore_patterns("__pycache__", ".venv", "data", "config.local.json", "node_modules")
+        skipped = shutil.ignore_patterns("__pycache__", ".venv", "data", "config.local.json", "node_modules", "dist")
         for name in ("apps", "auto-review", "deploy"):
             shutil.copytree(ROOT / name, self.folder / name, ignore=skipped)
         for name in ("pyproject.toml", "uv.lock", ".dockerignore"):
@@ -244,6 +267,9 @@ def test_the_containers(installation):
         assert installation.inside(create, "api", f"{PASSWORD}\n") == "The account anna was created"
         assert signs_in(client, "anna", PASSWORD)
         GitHub(client, installation.secret).pull_request()  # it asserts the answer 202
+        page = client.get("/queue")
+        assert (page.status_code, '<div id="root">' in page.text) == (200, True)
+        assert client.get(re.search(r'src="(/assets/[^"]+\.js)"', page.text)[1]).status_code == 200
 
         assert installation.compose("port", "api", "8000").strip() == f"127.0.0.1:{installation.port}"
         for service in OURS:
@@ -270,7 +296,8 @@ def test_the_paths_of_the_readme_exist():
     readme = (ROOT / "README.md").read_text()
     product, prototype, back = readme.partition("## The prototype")
     assert back
-    made_by_the_owner = {"deploy/.env", "auto-review/config.local.json", "auto-review/data", "auto-review/data/"}
+    made_by_the_owner = {"deploy/.env", "apps/api/.env", "auto-review/config.local.json", "auto-review/data",
+                         "auto-review/data/"}
     paths = set(re.findall(r"(?<![\w./~-])(?:apps|auto-review|deploy|tests|openspec)/[\w./-]*\w/?", product))
     assert "deploy/compose.yaml" in paths
     assert sorted(path for path in paths - made_by_the_owner if not (ROOT / path).exists()) == []

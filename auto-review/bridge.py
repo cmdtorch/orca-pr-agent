@@ -6,11 +6,14 @@ COMMANDS
     bridge.py select [<number>]
     bridge.py run <number> --attempt <n> [--asked]
     bridge.py recover <number>
-    bridge.py status <number> error <text> [--head <sha>] [--always]
+    bridge.py status <number> error|pending <text> [--head <sha>] [--always]
+    bridge.py signals <number> [--reaction eyes|rocket] [--comment <text>]
     bridge.py settings
+    bridge.py limits
 
 ENVIRONMENT
-    PRBOT_REPO           "owner/name". Every command needs it, except `repos` and `settings` without a repository.
+    PRBOT_REPO           "owner/name". Every command needs it, except `repos`, `limits`, and `settings` without a
+                         repository.
     PRBOT_TEAM_SETTINGS  path of a JSON file (optional). Every key is optional:
                          {"common": {setting: value},      values of the team leads for all repositories
                           "repository": {setting: value},  values of the team leads for PRBOT_REPO
@@ -32,17 +35,31 @@ Progress:
 and only from `run`:
     {"event": "pull_request", "pull_request": PULL}     the pull request at the start
     {"event": "step", "name": "code ready" | "reviewer asked" | "reviewer answered" | "published"}
+    {"event": "limits", "five_hour": WINDOW | null, "week": WINDOW | null}
+                                                        the limits of the subscription, at the end of the model's work;
+                                                        at least one is known. No message: the model did not report them
+    {"event": "tokens", "tokens": int}                  all tokens of this attempt: read and written, by all models, the
+                                                        cache included. No message: unknown, which is not 0
     {"event": "publishing"}                             the question whether to publish: see STDIN
+`limits` and `tokens` come at most once each, before `reviewer answered`, and also when the attempt fails after that.
 Progress messages have no time: the server takes the time at which it reads them.
+
+WINDOW: {"used_percent": int, "resets_at": time | null}
+    `used_percent` is from 0 to 100 and rounded down: 100 means that the limit is used up.
 
 Final, with the exit code of the process:
     0  {"event": "result", ...}                         see RESULTS
-    1  {"event": "error", "code": CODE, "text": str}    `run` adds "head": sha | null, the commit of the attempt
+    1  {"event": "error", "code": CODE, "text": str}    `run` adds "head": sha | null, the commit of the attempt.
+                                                        The code "limit" adds "limit" and "resets_at"
     3  {"event": "stopped"}                             only `run`: it was told to stop, and published nothing after that
     2  wrong arguments: no message, a text on stderr
 A process that ends with no final message was killed or crashed.
 
 CODE: "model_sign_in"       the model refused the sign-in; `text` says so
+      "limit"               only `run`: the model gave no answer, because a limit of the subscription is used up.
+                            "limit": "five_hour" | "week" | null (another limit, or its name is not known).
+                            "resets_at": time | null (not known). The message `limits` of the same attempt can say less
+                            than 100 for this limit: the refusal counts
       "not_found"           the number is not a pull request of the repository (GitHub gives one answer for an issue and
                             for a number that does not exist)
       "unknown_repository"  the reviewer does not know since when it knows the repository: run `repos` first or give
@@ -75,17 +92,25 @@ recover   {"outcome": "published", ... as above} when an earlier attempt of the 
           completed and the commit gets its final status. {"outcome": "none", "head": sha | null} otherwise.
 status    {"head": sha | null, "before": "pending" | "success" | "failure" | "error" | null, "set": bool}
           `before`: the status that the commit had from the bot.
+signals   {"reaction": "eyes" | "rocket" | null, "comment": {"id": int, "text": str} | null,
+           "refused": {"reaction": str, "comment": str}, "off": ["reaction", "comment"]}
+          What the pull request has now from the bot, also when nothing had to change. See SIGNALS.
 settings  {"settings": {name: {"value": ..., "source": PLACE}}}
           PLACE, the weakest first: "config" (config.json), "server" (config.local.json), "team_common",
           "repository_file" (.pr-review.json), "team_repository", "server_repository" (`repos` in config.local.json).
           Without PRBOT_REPO only the first three. It gives a fixed list (SHOWN): what a team lead can set, the approval
           settings and `skip_repos`. The App, the paths and all other settings are never in it.
+limits    {"answered": bool, "five_hour": WINDOW | null, "week": WINDOW | null, "limit": ..., "resets_at": ...}
+          It asks the model of the common settings one short question, without tools and without GitHub, and gives no
+          messages of progress. `answered`: the model works. The windows are null when the model did not report them.
+          `limit` and `resets_at` are those of the code "limit" when a used-up limit refused the question, else null.
+          The model did not answer for another reason: an error, "model_sign_in" or "failed". It ends within 2 minutes.
 
 RUN
     --attempt  the number of this attempt, from 1. The server counts. A failed attempt with n >= 3 sets the commit status
                "error" with the text "The review failed"; an earlier one leaves the status as it is, and so do
-               the codes "busy", "not_found" and "unknown_repository". 1 begins a new review: what was published before
-               does not count as its result.
+               the codes "limit", "busy", "not_found" and "unknown_repository". 1 begins a new review: what was
+               published before does not count as its result.
     --asked    a team lead asked: skip rules do not count, and an unchanged pull request gets a new review too.
     When an earlier attempt of the same review was interrupted after its publishing, the next attempt finds that review:
     `published` comes with no steps `reviewer asked` and `published`, no question, and nothing new on GitHub.
@@ -93,14 +118,31 @@ RUN
     attempt that got `go`, or was interrupted, counts as failed.
 
 STDIN of `run`: a pipe that stays open. After `publishing` the server writes `go` or `stop` and a newline. Until then
-nothing of the review is on GitHub, except the status `pending` and the reaction. `stop`, any other text and the end of
-stdin end the run, also at an earlier time: so the reviewer ends when the server dies. After `go` stdin is not read.
+nothing of the review is on GitHub, except the status `pending`. `stop`, any other text and the end of stdin end the run,
+also at an earlier time: so the reviewer ends when the server dies. After `go` stdin is not read.
 
 STOP: start `run` in its own session (`start_new_session=True`) and send TERM to its process group. The reviewer and its
 `claude` end at once, the message is `stopped`, and the status stays: call `status`. After 5 seconds use KILL.
 
 STATUS: `error` is set only when the present status of the bot is `pending`; with --always any status is replaced.
+`pending` is for a review that waits for a limit. It replaces any status, with and without --always, so do not send it
+for a commit whose review runs or has ended. A text is cut after 140 characters.
 Without --head it is the commit of the last attempt. `dry_run` or an empty `status_check`: nothing is read or set.
+GitHub refused the status: an error, "failed".
+
+SIGNALS: the options are the whole wanted state. Without --reaction the bot has no reaction after the call, and without
+--comment (or with an empty text) no comment about a delay. A second equal call changes nothing. Only 👀 and 🚀 of the
+bot and its comments with a hidden mark are changed or deleted, so a comment is found without its number. A thing that
+is gone already counts as deleted. The command can run during a `run`, but not twice at one time for a pull request.
+    refused  {} when all is well. Each part that GitHub refused is a key, with the text of the problem. The other part is
+             done all the same, the final message is a `result` and the exit code is 0. Nothing is written to the log:
+             no message `log` comes. `reaction` or `comment` says what is there as far as the bot knows, for example the
+             old comment when its deletion was refused. The key `reaction` or `comment` is missing when GitHub refused
+             the reading: what is there is not known. Call again until the part is not refused, also when the wanted
+             state changes to the one that is there: GitHub can have done a thing whose answer was lost.
+    off      the parts that the settings switch off, whatever was asked for. `dry_run`: both; nothing is read or sent,
+             and both values are null. An empty `reaction`: "reaction"; a reaction that the bot has is deleted.
+    An error ("failed") comes when nothing was tried, for example because the sign-in at GitHub failed.
 """
 import argparse
 import contextlib
@@ -117,6 +159,8 @@ import time
 BUSY = 30  # seconds to wait for another process on the same repository: an interrupted one ends in this time
 FIELDS = ("number,title,author,labels,isDraft,headRefOid,baseRefName,headRefName,state,url,createdAt,mergedAt,"
           "closedAt")
+REACTIONS = ["eyes", "rocket"]  # the review waits, the review runs
+LATE = "<!-- pr-review: late -->"  # marks a comment about a delay; people do not see it
 APPROVAL = ["approve_others", "approve_max_changed_lines", "approve_needs_ci", "approve_block_sensitive"]
 
 
@@ -336,7 +380,7 @@ def review(prbot, args, tell, seen):
             raise Stop
 
     prbot.tell = listen
-    prbot.review(number, asked=args.asked)
+    prbot.review(number, asked=args.asked, react=False)  # the command `signals` does it
     state = prbot.load()[str(number)]
     seen["head"] = head = state.get("head") or state["try_head"]  # a commit can have come since `view`
     if "failed" in happened:
@@ -365,7 +409,7 @@ def status(prbot, args, tell):
         return {"head": head, "before": None, "set": False}
     found = json.loads(prbot.run("gh", "api", f"repos/{prbot.REPO}/commits/{head}/status?per_page=100"))["statuses"]
     before = next((s["state"] for s in found if s["context"] == context), None)
-    if not args.always and before != "pending":
+    if args.state == "error" and not args.always and before != "pending":
         return {"head": head, "before": before, "set": False}
     problems = []
 
@@ -377,6 +421,66 @@ def status(prbot, args, tell):
     if not prbot.set_status(args.number, args.state, args.text, head=head):
         raise RuntimeError(problems[-1])
     return {"head": head, "before": before, "set": True}
+
+
+def signals(prbot, args, tell):
+    out = {"reaction": None, "comment": None, "refused": {}, "off": []}
+    if prbot.CFG["dry_run"]:
+        return out | {"off": ["reaction", "comment"]}
+    sign_in(prbot)
+    me, issues = prbot.whoami(), f"repos/{prbot.REPO}/issues"
+    reaction = args.reaction
+    if not prbot.CFG.get("reaction"):
+        reaction, out["off"] = None, ["reaction"]
+
+    def own(kind):
+        found = json.loads(prbot.run("gh", "api", "--paginate", f"{issues}/{args.number}/{kind}?per_page=100"))
+        return [item for item in found if (item["user"] or {}).get("login") == me]
+
+    def send(method, path, **data):
+        return json.loads(prbot.run("gh", "api", "-X", method, f"{issues}/{path}", "--input", "-",
+                                    stdin=json.dumps(data)))
+
+    def delete(path):
+        try:
+            prbot.run("gh", "api", "-X", "DELETE", f"{issues}/{path}")
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e):  # 404: it is gone already
+                raise
+
+    def react():
+        there = {r["content"]: r["id"] for r in own("reactions") if r["content"] in REACTIONS}
+        out["reaction"] = next(iter(there), None)
+        for content in [c for c in there if c != reaction]:  # first, so that there are never two
+            delete(f"{args.number}/reactions/{there.pop(content)}")
+            out["reaction"] = next(iter(there), None)
+        if reaction and not there:
+            send("POST", f"{args.number}/reactions", content=reaction)
+            out["reaction"] = reaction
+
+    def explain():
+        there = [c for c in own("comments") if LATE in c["body"]]
+        note(there)
+        while len(there) > bool(args.comment):  # more than one: the answer to an earlier call was lost
+            delete(f"comments/{there[-1]['id']}")
+            there.pop()
+            note(there)
+        body = f"{args.comment}\n\n{LATE}"
+        if not args.comment or (there and there[0]["body"] == body):
+            return
+        note([send("PATCH", f"comments/{there[0]['id']}", body=body) if there
+              else send("POST", f"{args.number}/comments", body=body)])
+
+    def note(there):
+        out["comment"] = {"id": there[0]["id"], "text": there[0]["body"].replace(LATE, "").strip()} if there else None
+
+    for part, bring in (("reaction", react), ("comment", explain)):
+        del out[part]  # not known until it was read
+        try:
+            bring()
+        except RuntimeError as e:
+            out["refused"][part] = str(e).strip()
+    return out
 
 
 def settings(prbot, args, tell):
@@ -397,6 +501,16 @@ def settings(prbot, args, tell):
     return {"settings": out}
 
 
+def limits(prbot, args, tell):
+    out = {"five_hour": None, "week": None, "limit": None, "resets_at": None}
+    prbot.tell = lambda event, **data: out.update(data) if event == "limits" else None
+    try:
+        prbot.ask_whether_it_works()
+    except prbot.LimitReached as e:
+        return {"answered": False, **out, "limit": e.limit, "resets_at": e.resets_at}
+    return {"answered": True, **out}
+
+
 def parse(argv):
     parser = argparse.ArgumentParser(prog="bridge.py")
     commands = parser.add_subparsers(required=True)
@@ -415,11 +529,16 @@ def parse(argv):
     command("recover", recover).add_argument("number", type=int)
     sub = command("status", status)
     sub.add_argument("number", type=int)
-    sub.add_argument("state", choices=["error"])
+    sub.add_argument("state", choices=["error", "pending"])
     sub.add_argument("text")
     sub.add_argument("--head")
     sub.add_argument("--always", action="store_true")
+    sub = command("signals", signals)
+    sub.add_argument("number", type=int)
+    sub.add_argument("--reaction", choices=REACTIONS)
+    sub.add_argument("--comment")
     command("settings", settings, needs_repo=False)
+    command("limits", limits, needs_repo=False)
     args = parser.parse_args(argv)
     if args.needs_repo and not os.environ.get("PRBOT_REPO"):
         parser.error("PRBOT_REPO is not set")
@@ -432,6 +551,9 @@ def error_of(e):
     code, text = getattr(e, "code", "failed"), str(e) or type(e).__name__
     if type(e).__name__ == "SignInRefused":
         code, text = "model_sign_in", f"The model refused the sign-in: {text}"
+    elif type(e).__name__ == "LimitReached":
+        return {"code": "limit", "text": f"The limit of the subscription is used up: {text}", "limit": e.limit,
+                "resets_at": e.resets_at}
     elif isinstance(e, subprocess.TimeoutExpired):  # its own text holds the whole command
         text = f"{e.cmd[0]} gave no answer in {round(e.timeout / 60)} minutes"
     elif not isinstance(code, str):  # an error of HTTP has a number there

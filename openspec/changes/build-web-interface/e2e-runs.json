@@ -1,0 +1,1920 @@
+{
+  "runs": [
+    {
+      "at": "2026-12-29T12:44:47.326Z",
+      "retries": 0,
+      "durationMs": 30673,
+      "playwrightMs": 29244,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1822
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "failed",
+          "durationMs": 771
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1935
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3040
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3429
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2566
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2581
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3879
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2621
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 754
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 761
+        }
+      ],
+      "appState": "a3571cd1b661bfd94e417b545ab64cea5c07098fc4ca8ae3fdb7c3804e804f1f",
+      "testFiles": {
+        "e2e/management.spec.ts": "53d0c0be6d4c64dc2c4f5b1167e26fed0aef7ad6c7d8758a9e80c17eda6502a4",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:45:11.741Z",
+      "retries": 0,
+      "durationMs": 16078,
+      "playwrightMs": 14827,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2237
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2289
+        }
+      ],
+      "appState": "a3571cd1b661bfd94e417b545ab64cea5c07098fc4ca8ae3fdb7c3804e804f1f",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:47:13.634Z",
+      "retries": 0,
+      "durationMs": 22572,
+      "playwrightMs": 21189,
+      "tests": [
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 01-sign-in",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1861
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1826
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview-light",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1841
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview-mobile",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1685
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 03-queue",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1720
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 03-queue-mobile",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1749
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 04-request-review",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2042
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 05-reviews",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1530
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 06-review-done",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1607
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 07-review-failed",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1500
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 08-pull-requests",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1523
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 09-repositories",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1509
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 10-repository-rules",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1827
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 11-subscription",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1786
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 12-log",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1618
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 13-settings",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1805
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 14-accounts",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1594
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 15-new-account",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2504
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 16-new-password",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1843
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 17-change-password",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1736
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 18-overview-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1489
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 19-overview-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1612
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 20-overview-error",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1592
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 21-queue-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1299
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 22-queue-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1347
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 23-queue-limit",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1448
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 24-queue-cancel",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1572
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 25-reviews-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1478
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 26-review-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1385
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 27-pulls-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1303
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 28-repositories-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1204
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 29-repositories-off",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1473
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 30-subscription-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1293
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 31-subscription-limit",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1323
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 32-log-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1279
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 33-accounts-block",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1070
+        }
+      ],
+      "appState": "a3571cd1b661bfd94e417b545ab64cea5c07098fc4ca8ae3fdb7c3804e804f1f",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:52:15.948Z",
+      "retries": 0,
+      "durationMs": 21442,
+      "playwrightMs": 20186,
+      "tests": [
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 01-sign-in",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2217
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2136
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview-light",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1999
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 02-overview-mobile",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2011
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 03-queue",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 2011
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 03-queue-mobile",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1946
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 04-request-review",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1911
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 05-reviews",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1638
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 06-review-done",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1527
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 07-review-failed",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1589
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 08-pull-requests",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1519
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 09-repositories",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1512
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 10-repository-rules",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1625
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 11-subscription",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1513
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 12-log",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1562
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 13-settings",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1693
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 14-accounts",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1429
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 15-new-account",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1987
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 16-new-password",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1707
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 17-change-password",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1654
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 18-overview-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1392
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 19-overview-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1391
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 20-overview-error",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1351
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 21-queue-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1397
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 22-queue-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1427
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 23-queue-limit",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1495
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 24-queue-cancel",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1692
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 25-reviews-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1572
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 26-review-loading",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1310
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 27-pulls-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1490
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 28-repositories-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1341
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 29-repositories-off",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1466
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 30-subscription-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1228
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 31-subscription-limit",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1318
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 32-log-empty",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1353
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 33-accounts-block",
+          "line": 134,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1153
+        }
+      ],
+      "appState": "46d64369ffd1e407a27379eda279a3b1edba1ee22eae1e6c4c20f1f49be32357",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:53:05.583Z",
+      "retries": 0,
+      "durationMs": 33442,
+      "playwrightMs": 32081,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1589
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2144
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1674
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2823
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4235
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2794
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2548
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3254
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2011
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 599
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 762
+        }
+      ],
+      "appState": "d1558fd1757bf9cd44591b9a16ec963bceae549cbdda9a19c2341f6a64b1a9b3",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:59:07.888Z",
+      "retries": 0,
+      "durationMs": 33996,
+      "playwrightMs": 32569,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1926
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2280
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1846
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3004
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3775
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2633
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3786
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4478
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2902
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 624
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 759
+        }
+      ],
+      "appState": "d1558fd1757bf9cd44591b9a16ec963bceae549cbdda9a19c2341f6a64b1a9b3",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T12:59:44.748Z",
+      "retries": 0,
+      "durationMs": 36718,
+      "playwrightMs": 35179,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2048
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2391
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2100
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3003
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3604
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2608
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4540
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4536
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2785
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 770
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 848
+        }
+      ],
+      "appState": "d1558fd1757bf9cd44591b9a16ec963bceae549cbdda9a19c2341f6a64b1a9b3",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T13:00:28.480Z",
+      "retries": 0,
+      "durationMs": 43571,
+      "playwrightMs": 42062,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2030
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2377
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2050
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3172
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4332
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5277
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5939
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5613
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2887
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 680
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 812
+        }
+      ],
+      "appState": "d1558fd1757bf9cd44591b9a16ec963bceae549cbdda9a19c2341f6a64b1a9b3",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    },
+    {
+      "at": "2026-12-29T13:02:30.730Z",
+      "retries": 0,
+      "durationMs": 38649,
+      "playwrightMs": 36955,
+      "tests": [
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead changes three rules of a repository",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Save rules"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2759
+        },
+        {
+          "file": "e2e/management.spec.ts",
+          "title": "a team lead blocks the account of another one",
+          "line": 39,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Block an account on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3124
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the link to a review opens it after the sign-in",
+          "line": 53,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Link without a session"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2784
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead asks for a review in the dialog",
+          "line": 73,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Request in the dialog"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3333
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead moves the third review to the front",
+          "line": 95,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Move a review to the front"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4312
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead cancels a waiting review",
+          "line": 130,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Cancel a waiting review on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2728
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "a team lead turns a repository off",
+          "line": 151,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Turn a repository off on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3692
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 182,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5309
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the subscription page shows the used-up 5-hour window",
+          "line": 208,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the subscription page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3018
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "a team lead signs in and sees the overview",
+          "line": 4,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-in on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 960
+        },
+        {
+          "file": "e2e/session.spec.ts",
+          "title": "after the sign-out the button \"Back\" shows no data",
+          "line": 18,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "web-app",
+                "scenario": "Sign-out on the page"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1046
+        }
+      ],
+      "appState": "d1558fd1757bf9cd44591b9a16ec963bceae549cbdda9a19c2341f6a64b1a9b3",
+      "testFiles": {
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "e1e2200ab9581bee9ec7560a3b51e5a1209134ce2517e356b5571c2f53185d30",
+        "e2e/queue.spec.ts": "a70689c590166ea6d019a0d2a3ac27eeca575e4be92af34d1ddd67d187d80422",
+        "e2e/screens-data.ts": "18d120f7ccc85ba444d235796ebb633e3016f14dffd810138393a285d106a74c",
+        "e2e/screens.spec.ts": "659e0d1ce8dd96f88ebbe5ace15b6ede25cb092d6bf2ec818f89c9b8648ba031",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "32a23fee7d8e09235e10130f3ece26ebe9d4d6fbb10e953d5e029982469c9f70"
+      }
+    }
+  ]
+}

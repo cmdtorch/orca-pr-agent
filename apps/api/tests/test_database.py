@@ -139,7 +139,7 @@ def test_an_update_keeps_the_data(first_version, add_migration, real_settings, c
         "commit": "abc123", "url": "https://github.com/r/1", "state": "done", "queued_at": "2026-01-10T12:00:00Z",
         "finished_at": "2026-01-10T12:00:00Z", "published_at": "2026-01-10T12:00:00Z", "verdict": "not ready",
         "risk": "low", "summary": "Adds a basket.", "model": "opus", "duration_seconds": 61.5, "error": None,
-        "note": None, "cancelled_by": None, "cancel_reason": None,
+        "note": None, "cancelled_by": None, "cancel_reason": None, "tokens": None,
         "findings": [{"severity": "major", "category": "bug", "confidence": 9, "confirmed": True, "title": "Wrong sum",
                       "text": "The tax is missing.", "file": "basket.py", "line": 12}],
         "attempts": [{"number": 1, "started_at": "2026-01-10T12:00:00Z", "finished_at": "2026-01-10T12:00:00Z",
@@ -181,6 +181,39 @@ def test_the_migrations_and_the_models_give_the_same_structure(empty_engine):
         models.Base.metadata.create_all(connection)
     assert migrated == structure(empty_engine)
     assert {row[0] for row in migrated["columns"]} == set(models.Base.metadata.tables)
+
+
+def test_the_data_of_the_interface_is_added_empty(first_version):
+    """An update from the first version: tokens, limits and signals of the time before it are unknown."""
+    before = rows(first_version)
+
+    migrate.migrate(first_version)
+
+    tables = sa.MetaData()
+    tables.reflect(first_version)
+    added = {
+        "reviews": {"requested_by": None, "late_status": None},
+        "attempts": {"tokens": None},
+        "pull_requests": {"reaction": None, "late_comment_id": None, "late_comment": None},
+    }
+    with first_version.connect() as connection:
+        for name, columns in added.items():
+            row = connection.execute(tables.tables[name].select()).mappings().one()
+            assert {column: row.get(column, "missing") for column in columns} == columns
+            old = tuple(value for column, value in row.items() if column not in columns)
+            assert [repr(old)] == before[name]
+    assert "max_parallel" in tables.tables["worker_heartbeat"].columns
+    after = rows(first_version)
+    assert (after["subscription_limits"], after["limit_weeks"]) == ([], [])
+
+
+def test_the_data_of_the_interface_can_be_taken_back(first_version):
+    before = structure(first_version), rows(first_version)
+    migrate.migrate(first_version)
+    with first_version.begin() as connection:
+        assert connection.scalar(sa.text("SELECT version_num FROM alembic_version")) != FIRST_VERSION
+        command.downgrade(migrate.alembic_config(connection), FIRST_VERSION)
+    assert (structure(first_version), rows(first_version)) == before
 
 
 def test_a_second_start_changes_nothing(first_version):
@@ -233,6 +266,17 @@ def test_the_values_of_new_rows(session, pull_request):
     assert (review.requested_at, review.not_before, review.claimed_at, review.publishing_at) == (None,) * 4
     assert (pull_request.state, pull_request.draft) == (PullRequestState.OPEN, False)
     assert (pull_request.repository.is_on, pull_request.repository.removed_at) == (True, None)
+
+
+def test_the_numbers_of_github_comments_and_unknown_reset_times_can_be_saved(session, pull_request):
+    pull_request.reaction = models.Reaction.EYES
+    pull_request.late_comment_id = 3_700_000_000  # GitHub is beyond the 32 bits of an integer
+    session.add(models.SubscriptionLimit(name=models.LimitName.OTHER, used_percent=100, reported_at=NOON))
+    session.commit()
+    assert session.execute(sa.text("SELECT reaction, late_comment_id FROM pull_requests")).one() == (
+        "eyes", 3_700_000_000)
+    assert session.execute(sa.text("SELECT name, used_percent, resets_at, reported_at, reported FROM "
+                                   "subscription_limits")).one() == ("other", 100, None, NOON, False)
 
 
 @pytest.mark.parametrize("state", [ReviewState.WAITING, ReviewState.RUNNING])

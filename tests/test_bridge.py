@@ -10,11 +10,14 @@ import threading
 import time
 from unittest import mock
 
-from tests.support import ME, REPO, BotCase, Status, Stopped, answer, finding
+from tests.support import (ME, REPO, BotCase, Status, Stopped, answer, finding, model_usage, rate_limits, refusal,
+                           stop_server, stream)
 
 PENDING = Status("pr-review", "pending", "Review in progress", "")
 FAILED = Status("pr-review", "error", "The review failed", "")
 CANCELLED = Status("pr-review", "error", "The review was cancelled", "")
+LATE = Status("pr-review", "pending",
+              "⏳ Late: the subscription limit is used up. Goes on after 31 Dec, 09:00 UTC", "")
 FOUND = "2026-01-10T12:00:00Z"
 STEPS = ["code ready", "reviewer asked", "reviewer answered", "published"]
 REFUSED = {"is_error": True, "api_error_status": 401, "result": "Failed to authenticate. API Error: 401 "
@@ -238,7 +241,16 @@ class RunTest(BridgeCase):
     def test_nothing_is_withdrawn_before_the_answer(self):
         self.bot.open_pr()
         self.run_review()
-        self.assertEqual(self.bot.asked_at, ["reaction", "set status"])
+        self.assertEqual(self.bot.asked_at, ["set status"])
+
+
+    def test_reactions_are_left_to_the_server(self):
+        """The command `signals` sets them. The one of the state before stays until then."""
+        pr = self.bot.open_pr()
+        self.last("signals", 1, "--reaction", "rocket")
+        self.assertEqual(self.run_review()["outcome"], "published")
+        self.assertEqual(pr.reactions_of(ME), ["rocket"])
+        self.assertEqual(self.bot.github.writes.count("reaction"), 1)
 
 
 class ErrorTest(BridgeCase):
@@ -325,6 +337,226 @@ class ErrorTest(BridgeCase):
         self.assertEqual(self.bot.github.writes, [])
 
 
+FIVE_HOUR_END, WEEK_END = "2026-01-10T14:00:00Z", "2026-01-15T09:00:00Z"  # as `rate_limits` says
+
+
+def of(kind, messages):
+    return [m for m in messages if m["event"] == kind]
+
+
+class UsageTest(BridgeCase):
+    """The tokens and the limits that the model reports."""
+
+    def setUp(self):
+        super().setUp()
+        self.pr = self.bot.open_pr()
+
+    def test_tokens_with_the_cache(self):
+        self.bot.reviewer.usage = model_usage(read=12_000, wrote=8_000, from_cache=150_000, to_cache=42_000)
+        messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual(of("tokens", messages), [{"event": "tokens", "tokens": 212_000}])
+        self.assertEqual(kinds(messages), ["pull_request", "code ready", "reviewer asked", "tokens", "reviewer answered",
+                                           "publishing", "published", "result"])
+
+    def test_tokens_of_several_models(self):
+        self.bot.reviewer.usage = model_usage(1, 2, 3, 4) | model_usage(10, 20, 30, 40, model="claude-opus-5-6")
+        self.assertEqual(of("tokens", self.bot.bridge("run", 1, "--attempt", 1)), [{"event": "tokens", "tokens": 110}])
+
+    def test_limits_are_rounded_down(self):
+        self.bot.reviewer.limits = rate_limits(five_hour=0.429, week=0.63)
+        messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual(of("limits", messages), [{
+            "event": "limits", "five_hour": {"used_percent": 42, "resets_at": FIVE_HOUR_END},
+            "week": {"used_percent": 63, "resets_at": WEEK_END}}])
+        self.assertEqual(messages[-1]["outcome"], "published")
+
+    def test_percentages(self):
+        """0.29 * 100 is 28.999999999999996 for a computer."""
+        for share, percent in ((0, 0), (0.29, 29), (0.57, 57), (0.999, 99), (1, 100), (1.04, 100)):
+            with self.subTest(share=share):
+                self.bot.reviewer.limits = rate_limits(week=share)
+                [limits] = of("limits", self.bot.bridge("run", 1, "--attempt", 1, "--asked"))
+                self.assertEqual(limits["week"]["used_percent"], percent)
+
+    def test_last_report_counts(self):
+        text = stream(None, rate_limits(week=0.4)) + stream({"structured_output": answer()}, rate_limits(week=0.41))
+        with mock.patch.object(self.bot.reviewer, "run", return_value=subprocess.CompletedProcess([], 0, text, "")):
+            messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual([m["week"]["used_percent"] for m in of("limits", messages)], [41])
+        self.assertEqual(messages[-1]["outcome"], "published")
+
+    def test_run_that_fails_reports_too(self):
+        self.bot.reviewer.limits, self.bot.reviewer.usage = rate_limits(), model_usage()
+        self.bot.reviewer.output = {"is_error": True, "result": "The model is overloaded"}
+        messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual(kinds(messages), ["pull_request", "code ready", "reviewer asked", "limits", "tokens", "error"])
+        self.assertEqual((messages[-1]["code"], of("tokens", messages)[0]["tokens"]), ("failed", 3426))
+        self.assertEqual(of("limits", messages)[0]["five_hour"], {"used_percent": 32, "resets_at": FIVE_HOUR_END})
+
+    def test_run_without_limits_and_tokens(self):
+        messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual(kinds(messages), ["pull_request", *STEPS[:3], "publishing", "published", "result"])
+        self.assertEqual(messages[-1]["outcome"], "published")
+
+    def test_unknown_forms_do_not_fail_a_review(self):
+        nothing = [{"status": "allowed"}, {"unifiedWindows": None},
+                   {"unifiedWindows": {"five_hour": 3, "seven_day": {}}},
+                   {"unifiedWindows": {"seven_day": {"utilization": "63%", "resetsAt": 1768467600}}}, "allowed"]
+        for limits in nothing:
+            with self.subTest(limits=limits):
+                self.bot.reviewer.limits = limits
+                messages = self.bot.bridge("run", 1, "--attempt", 1, "--asked")
+                self.assertEqual((of("limits", messages), messages[-1].get("outcome")), ([], "published"))
+        self.bot.reviewer.limits = None
+        for usage in ({}, [], "many", {"claude-opus-5-6": None}, {"claude-opus-5-6": {"inputTokens": "many"}}):
+            with self.subTest(usage=usage):
+                self.bot.reviewer.usage = usage
+                messages = self.bot.bridge("run", 1, "--attempt", 1, "--asked")
+                self.assertEqual((of("tokens", messages), messages[-1].get("outcome")), ([], "published"))
+
+    def test_a_part_of_the_limits_is_known(self):
+        self.bot.reviewer.limits = rate_limits(unifiedWindows={"seven_day": {"utilization": 0.63, "resetsAt": "soon"}})
+        self.assertEqual(of("limits", self.bot.bridge("run", 1, "--attempt", 1)), [
+            {"event": "limits", "five_hour": None, "week": {"used_percent": 63, "resets_at": None}}])
+
+    def test_code_from_the_stream_is_not_in_the_error(self):
+        """`claude` ended without a result: its messages hold code of the repository."""
+        self.bot.reviewer.error = "killed"
+        text = self.run_review()["text"]
+        self.assertIn("killed", text)
+        self.assertNotIn("I read it.", text)
+        cut = subprocess.CompletedProcess([], -9, 'Killed\n{"type": "assistant", "message": "I read it.', "")
+        with mock.patch.object(self.bot.reviewer, "run", return_value=cut):
+            text = self.run_review()["text"]
+        self.assertIn("Killed", text)
+        self.assertNotIn("I read it.", text)
+
+
+class LimitTest(BridgeCase):
+    """The model refuses a review because a limit of the subscription is used up."""
+
+    def setUp(self):
+        super().setUp()
+        self.pr = self.bot.open_pr()
+
+    def refused(self, attempt=1):
+        """The limit and its reset time in the error `limit`."""
+        error = self.run_review(attempt=attempt)
+        self.assertEqual((error["event"], error["code"], error["head"]), ("error", "limit", self.pr.head))
+        self.assertTrue(error["text"].startswith("The limit of the subscription is used up: "), error["text"])
+        self.assertEqual((self.pr.reviews, self.pr.statuses[-1]), ([], PENDING))
+        return error["limit"], error["resets_at"]
+
+    def test_last_report_is_rejected(self):
+        self.bot.reviewer.output = {"is_error": True, "result": "Try again later"}
+        for kind, end, expected in (("five_hour", 1768053600, ("five_hour", FIVE_HOUR_END)),
+                                    ("seven_day", 1768467600, ("week", WEEK_END)),
+                                    ("seven_day_opus", 1768467600, (None, WEEK_END)), (None, None, (None, None))):
+            with self.subTest(kind=kind):
+                self.bot.reviewer.limits = rate_limits(week=0.98, status="rejected", rateLimitType=kind, resetsAt=end)
+                self.assertEqual(self.refused(), expected)
+
+    def test_reset_time_of_the_window(self):
+        self.bot.reviewer.output = {"is_error": True, "result": "Try again later"}
+        self.bot.reviewer.limits = rate_limits(status="rejected", rateLimitType="seven_day", resetsAt=None)
+        self.assertEqual(self.refused(), ("week", WEEK_END))
+
+    def test_error_429(self):
+        self.bot.reviewer.output = refusal("API Error")
+        self.assertEqual(self.refused(), (None, None))
+        self.bot.reviewer.limits = rate_limits(five_hour=1.0)  # the window at 100% is the one that refused
+        self.assertEqual(self.refused(), ("five_hour", FIVE_HOUR_END))
+        self.bot.reviewer.limits = rate_limits(five_hour=1.0, week=1.0)  # the later one
+        self.assertEqual(self.refused(), ("week", WEEK_END))
+
+    def test_text_about_the_limit(self):
+        for text, name in (("You've hit your limit", None), ("Claude usage limit reached", None),
+                           ("You've hit your session limit", "five_hour"), ("5-hour limit reached", "five_hour"),
+                           ("You've hit your weekly limit", "week"), ("You're out of extra usage", None)):
+            with self.subTest(text=text):
+                self.bot.reviewer.output = refusal(text, api_error_status=None)
+                self.assertEqual(self.refused(), (name, None))
+
+    def test_text_names_a_window_of_the_report(self):
+        self.bot.reviewer.output = refusal("You've hit your weekly limit", api_error_status=None)
+        self.bot.reviewer.limits = rate_limits(week=0.98)
+        self.assertEqual(self.refused(), ("week", WEEK_END))
+
+    def test_refusal_without_a_result(self):
+        self.bot.reviewer.error = "You've hit your weekly limit"
+        self.assertEqual(self.refused(), ("week", None))
+
+    def test_no_answer_in_time_after_a_rejected_report(self):
+        report = stream(None, rate_limits(status="rejected", rateLimitType="seven_day", resetsAt=1768467600))
+        error = subprocess.TimeoutExpired(["claude", "-p"], 2400, output=report.encode())
+        with mock.patch.object(self.bot.reviewer, "run", side_effect=error):
+            self.assertEqual(self.refused(), ("week", WEEK_END))
+
+    def test_refused_at_the_third_attempt(self):
+        self.bot.reviewer.output = refusal()
+        self.refused(attempt=3)
+        self.assertEqual(self.pr.statuses, [PENDING])
+
+    def test_answer_at_the_limit_is_a_review(self):
+        self.bot.reviewer.limits = rate_limits(week=1.0, status="rejected", rateLimitType="seven_day")
+        messages = self.bot.bridge("run", 1, "--attempt", 1)
+        self.assertEqual((messages[-1]["event"], messages[-1].get("outcome")), ("result", "published"))
+        self.assertEqual(of("limits", messages)[0]["week"], {"used_percent": 100, "resets_at": WEEK_END})
+
+    def test_words_of_the_model_are_no_used_up_limit(self):
+        for output in ({"is_error": False, "result": "The route says: usage limit reached."},
+                       {"is_error": True, "result": "Context limit reached"}):
+            self.bot.reviewer.output = output
+            self.assertEqual(self.run_review()["code"], "failed")
+
+    def test_refused_sign_in_is_no_used_up_limit(self):
+        self.bot.reviewer.output, self.bot.reviewer.limits = REFUSED, rate_limits()
+        self.assertEqual(self.run_review()["code"], "model_sign_in")
+
+
+class LimitsCommandTest(BridgeCase):
+    """The question whether the model works again."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("PRBOT_REPO")
+        self.bot.use_app()
+        self.bot.configure(dashboard={"model": "sonnet"})
+
+    def test_model_answers(self):
+        self.bot.reviewer.limits, self.bot.reviewer.usage = rate_limits(week=0.4), model_usage()
+        messages = self.bot.bridge("limits")
+        self.assertEqual(messages, [{
+            "event": "result", "answered": True, "five_hour": {"used_percent": 32, "resets_at": FIVE_HOUR_END},
+            "week": {"used_percent": 40, "resets_at": WEEK_END}, "limit": None, "resets_at": None}])
+        self.assertEqual(self.bot.exit_code, 0)
+        [call] = self.bot.reviewer.calls
+        self.assertEqual((call.args[call.args.index("--model") + 1], call.args[call.args.index("--tools") + 1]),
+                         ("sonnet", ""))
+        self.assertNotIn("--allowedTools", call.args)
+        self.assertEqual((self.bot.github.calls, self.bot.app.tokens), ([], []))  # GitHub is not asked
+
+    def test_model_answers_without_a_report(self):
+        self.assertEqual(self.last("limits"), {"event": "result", "answered": True, "five_hour": None, "week": None,
+                                               "limit": None, "resets_at": None})
+
+    def test_model_refuses(self):
+        self.bot.reviewer.output = refusal()
+        self.bot.reviewer.limits = rate_limits(week=1.0, status="rejected", rateLimitType="seven_day",
+                                               resetsAt=1768467600)
+        self.assertEqual(self.last("limits"), {
+            "event": "result", "answered": False, "five_hour": {"used_percent": 32, "resets_at": FIVE_HOUR_END},
+            "week": {"used_percent": 100, "resets_at": WEEK_END}, "limit": "week", "resets_at": WEEK_END})
+
+    def test_other_problems_are_errors(self):
+        self.bot.reviewer.output = REFUSED
+        self.assertEqual(self.last("limits")["code"], "model_sign_in")
+        self.bot.reviewer.output = {"is_error": True, "result": "The model is overloaded"}
+        error = self.last("limits")
+        self.assertEqual((error["event"], error["code"]), ("error", "failed"))
+        self.assertIn("overloaded", error["text"])
+
+
 class InterruptedCase(BridgeCase):
     def setUp(self):
         super().setUp()
@@ -373,7 +605,7 @@ class InterruptedTest(InterruptedCase):
         self.assert_one_review(self.last("recover", 1))  # asked again: the same answer
 
     def test_recover_without_a_published_review(self):
-        self.stopped_after("reaction", "run", 1, "--attempt", 3)
+        self.stopped_after("set status", "run", 1, "--attempt", 3)
         self.assertEqual(self.last("recover", 1), {"event": "result", "outcome": "none", "head": self.pr.head})
 
     def test_recover_does_not_take_an_older_review(self):
@@ -506,6 +738,30 @@ class StatusTest(BridgeCase):
         self.assertTrue(self.last("status", 1, "error", "The review failed", "--head", head, "--always")["set"])
         self.assertEqual(self.pr.statuses, [FAILED])
 
+    def test_late_status_of_a_waiting_commit(self):
+        head = self.pr.head
+        self.assertEqual(self.last("status", 1, "pending", LATE.text, "--head", head),
+                         {"event": "result", "head": head, "before": None, "set": True})
+        self.assertEqual(self.pr.statuses, [LATE])
+        self.assertEqual(self.last("status", 1, "error", "The review was cancelled", "--head", head),
+                         {"event": "result", "head": head, "before": "pending", "set": True})
+        self.assertEqual(self.pr.statuses, [LATE, CANCELLED])
+
+    def test_late_status_replaces_a_final_one(self):
+        """A repeated review waits."""
+        self.bot.reviewer.answer = answer(ready=False)
+        self.run_review()
+        messages = self.bot.bridge("status", 1, "pending", LATE.text, "--head", self.pr.head)
+        self.assertEqual(messages, [{"event": "status", "state": "pending", "head": self.pr.head},
+                                    {"event": "result", "head": self.pr.head, "before": "failure", "set": True}])
+        self.assertEqual(self.pr.statuses[-1], LATE)
+
+    def test_late_status_in_a_dry_run(self):
+        self.bot.configure(common={"dry_run": True})
+        self.assertEqual(self.last("status", 1, "pending", LATE.text, "--head", self.pr.head),
+                         {"event": "result", "head": self.pr.head, "before": None, "set": False})
+        self.assertEqual(self.bot.github.writes, [])
+
     def test_status_switched_off(self):
         self.bot.configure(common={"status_check": ""})
         self.assertEqual(self.last("status", 1, "error", "x", "--head", self.pr.head, "--always"),
@@ -579,13 +835,14 @@ sys.stderr.write(error)
 sys.exit(bool(error))
 """
 CLAUDE = """#!{python}
-import os, sys, time
+import json, os, sys, time
 sys.stdin.read()
 with open({pid!r}, "w") as f:
     f.write(str(os.getpid()))
 while not os.path.exists({answer!r}):
     time.sleep(0.05)
-print(open({answer!r}).read())
+print(json.dumps({{"type": "system", "subtype": "init"}}))
+print(json.dumps({{"type": "result", **json.load(open({answer!r}))}}))
 """
 
 
@@ -604,10 +861,11 @@ class ProcessTest(BotCase):
             (programs / name).chmod(0o755)
         self.env = {**os.environ, "PATH": f"{programs}:{os.environ['PATH']}"}
         self.server = socket.socket(socket.AF_UNIX)
-        self.addCleanup(self.server.close)
         self.server.bind(address)
         self.server.listen()
-        threading.Thread(target=self.serve_gh, daemon=True).start()
+        thread = threading.Thread(target=self.serve_gh, daemon=True)
+        thread.start()
+        self.addCleanup(stop_server, self.server, thread)
         self.pr = self.bot.open_pr()
 
     def serve_gh(self):
@@ -707,8 +965,9 @@ class ProcessTest(BotCase):
         self.assertEqual(process.wait(10), 1)
 
     def test_the_other_commands(self):
+        self.answer.write_text(json.dumps({"result": "OK"}))
         for args, kind, code in ((["repos"], "result", 0), (["select"], "result", 0), (["select", 9], "error", 1),
-                                 (["recover", 1], "result", 0), (["settings"], "result", 0),
+                                 (["recover", 1], "result", 0), (["settings"], "result", 0), (["limits"], "result", 0),
                                  (["status", 1, "error", "x", "--head", self.pr.head], "result", 0)):
             with self.subTest(args=args):
                 process = self.start(*args)

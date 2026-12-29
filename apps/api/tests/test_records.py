@@ -5,12 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from platform_api.db.models import Finding, PullRequest, Repository, Review, ReviewState
+from platform_api.db.models import Attempt, Finding, PullRequest, Repository, Review, ReviewState
 from platform_api.queue import changes
 from platform_api.queue.changes import Result
 from worker_support import (  # noqa: F401
     failure,
     queue,
+    report,
     reviewer,
     start_worker,
     until,
@@ -19,7 +20,7 @@ from worker_support import (  # noqa: F401
 
 WAITING, RUNNING, DONE, FAILED, CANCELLED = ReviewState
 SHOP, OTHER = "acme/shop", "acme/other"
-REVIEWS, OPEN = "/api/v1/reviews", "/api/v1/pull-requests"
+REVIEWS, OPEN, CHOICES = "/api/v1/reviews", "/api/v1/pull-requests", "/api/v1/choices"
 NOON = "2026-01-10T12:00:00Z"
 
 
@@ -87,7 +88,7 @@ def test_a_finished_review(client, queue, reviewer, start_worker, clock):  # noq
         "url": f"https://github.com/{SHOP}/pull/1#r1", "state": "done", "queued_at": NOON, "published_at": published,
         "finished_at": started, "verdict": "not ready", "risk": "high", "summary": "Three problems",
         "model": "opus", "duration_seconds": 120, "error": None, "note": None, "cancelled_by": None,
-        "cancel_reason": None, "findings": findings,
+        "cancel_reason": None, "tokens": None, "findings": findings,
         "attempts": [{"number": 1, "started_at": started, "finished_at": started, "error": None, "steps": [
             {"name": name, "at": started}
             for name in ("code ready", "reviewer asked", "reviewer answered", "published")]}]}
@@ -128,7 +129,7 @@ def test_an_unknown_review(client, queue):  # noqa: F811
 
 def test_the_attempts_before_a_request(client, queue):  # noqa: F811
     review = queue.fail(queue.running(), times=2)
-    queue.do(changes.request_review, review.pull_request_id)
+    queue.do(changes.request_review, review.pull_request_id, login="anna")
     queue.start(review)
     answer = read(client, publish(queue, review))
     assert [(attempt["number"], attempt["error"]) for attempt in answer["attempts"]] == [
@@ -167,7 +168,7 @@ def test_the_api_gives_the_masked_error(client, queue, reviewer, start_worker): 
 
 
 # @scenario user-access :: Data without a session
-@pytest.mark.parametrize("path", [REVIEWS, f"{REVIEWS}/1", OPEN])
+@pytest.mark.parametrize("path", [REVIEWS, f"{REVIEWS}/1", OPEN, CHOICES])
 def test_the_records_without_a_session(browser, queue, path):  # noqa: F811
     queue.waiting()
     assert result(browser().get(path)) == error(401, "Sign in first")
@@ -251,10 +252,11 @@ def test_an_entry_of_the_list(client, queue, session):  # noqa: F811
     answer = client.get(REVIEWS)
     assert result(answer) == (200, {"total": 2, "reviews": [
         {"id": waiting.id, "repository": OTHER, "number": 2, "title": "Change 2", "author": "ben", "queued_at": NOON,
-         "state": "waiting", "verdict": None, "risk": None, "findings": 0,
+         "state": "waiting", "verdict": None, "risk": None, "findings": 0, "tokens": None,
          "url": f"https://github.com/{OTHER}/pull/2"},
         {"id": done.id, "repository": SHOP, "number": 1, "title": "Change 1", "author": "ben", "queued_at": NOON,
-         "state": "done", "verdict": "not ready", "risk": "low", "findings": 3, "url": done.url}]})
+         "state": "done", "verdict": "not ready", "risk": "low", "findings": 3, "tokens": None,
+         "url": done.url}]})
 
 
 # @scenario review-records :: Filter by repository
@@ -325,6 +327,65 @@ def test_the_number_of_queries_does_not_grow(client, queue, reviewer, engine, pa
     for number in range(2, 8):
         publish(queue, queue.running(number, f"acme/tool{number}"))
     assert count() == before
+
+
+# Tokens
+
+
+@pytest.fixture
+def attempts(session, clock):
+    """`attempts(review, 100, None)`: more attempts with these numbers of tokens."""
+    def attempts(review, *tokens):
+        session.add_all(Attempt(review_id=review.id, number=number, started_at=clock(), tokens=used)
+                        for number, used in enumerate(tokens, 10))
+        session.commit()
+    return attempts
+
+
+def test_the_tokens_of_a_review_and_of_the_list(client, queue, attempts):  # noqa: F811
+    """The sum over all attempts. Unknown is null, and not 0."""
+    expected = {}
+    for tokens, total in [([100_000, 212_000], 312_000), ([None, 212_000], 212_000), ([None, None], None), ([], None),
+                          ([0], 0), ([2_000_000_000] * 2, 4_000_000_000)]:
+        review = queue.waiting(len(expected) + 1)
+        attempts(review, *tokens)
+        expected[review.id] = total
+        assert read(client, review)["tokens"] == total
+    assert {review["id"]: review["tokens"] for review in client.get(REVIEWS).json()["reviews"]} == expected
+
+
+def test_the_tokens_that_the_worker_saved(client, queue, reviewer, start_worker, clock):  # noqa: F811
+    reviewer.pull(1, reports=[report(tokens=100_000), report(tokens=212_000)], failures=[failure("overloaded")])
+    review = queue.waiting()
+    start_worker()
+    until(lambda: review.error and review.state is WAITING, review)
+    assert read(client, review)["tokens"] == 100_000
+    clock.advance(minutes=5)
+    until(lambda: review.state is DONE, review)
+    assert read(client, review)["tokens"] == 312_000
+
+
+# The choices of the filters
+
+
+def test_the_choices(client, queue, session):  # noqa: F811
+    """Everything that the product knows: also a repository without the App, one that is off, one without a pull
+    request, and an author whose pull request was never reviewed. The letter case does not change the order."""
+    review = queue.waiting(1)
+    removed, off = queue.pull_request(2, "acme/Old"), queue.pull_request(3, "acme/zoo")
+    queue.pull_request(4)
+    removed.author, off.author = "Carl", None  # the account of the second one was deleted
+    session.add(Repository(name="acme/new", installed_at=queue.clock()))
+    session.commit()
+    queue.do(changes.remove_repository, removed.repository_id)
+    queue.do(changes.turn_off_repository, off.repository_id)
+    assert review.pull_request.author == "ben"
+    assert result(client.get(CHOICES)) == (200, {
+        "repositories": ["acme/new", "acme/Old", "acme/shop", "acme/zoo"], "authors": ["ben", "Carl"]})
+
+
+def test_no_choices(client):
+    assert result(client.get(CHOICES)) == (200, {"repositories": [], "authors": []})
 
 
 # Records are kept

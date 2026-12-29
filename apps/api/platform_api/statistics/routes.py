@@ -2,6 +2,7 @@
 
 - A review counts on the day in UTC on which it was published on GitHub. One that published nothing does not count.
 - Every number of findings includes the ones that were not confirmed, as in the list of reviews.
+- A review without a number of tokens is in no sum and no average of tokens. Without any number both are null.
 """
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -9,12 +10,13 @@ from typing import Annotated
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import InstrumentedAttribute
 
 from ..db.models import Finding, PullRequest, PullRequestState, Repository, Review
 from ..records.routes import Name, Period
 from ..web import ClockOfServer, DbSession
+from ..worker.records import REVIEW_TOKENS
 
 router = APIRouter(prefix="/api/v1")
 
@@ -23,12 +25,16 @@ SEVERITIES = ("critical", "major", "minor")
 Days = Annotated[int, Query(ge=1, le=365)]
 type Conditions = Sequence[sa.ColumnElement[bool]]
 
+TOKENS = (sa.cast(sa.func.sum(REVIEW_TOKENS), sa.BigInteger), sa.cast(sa.func.avg(REVIEW_TOKENS), sa.Double))
+
 
 class Totals(BaseModel):
     reviews: int
     pull_requests: int  # with a review in the period
     findings: int
     ready_percent: float | None  # not rounded; null: no reviews
+    tokens: int | None  # null: not known
+    tokens_per_review: float | None  # not rounded; only of the reviews with a number
 
 
 class Medians(BaseModel):
@@ -49,6 +55,8 @@ class FindingGroup(BaseModel):
 
 
 class ReviewGroup(BaseModel):
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)  # the answer always has every field
+
     name: str | None  # null: the account of the author was deleted on GitHub
     reviews: int = 0
     pull_requests: int = 0  # with a review in the period
@@ -56,6 +64,8 @@ class ReviewGroup(BaseModel):
     findings: int = 0
     critical_findings: int = 0
     ready_reviews: int = 0
+    tokens: int | None = None  # null: not known
+    tokens_per_review: float | None = None  # not rounded; only of the reviews with a number
 
 
 class StatisticsAnswer(BaseModel):
@@ -86,6 +96,7 @@ def read_statistics(session: DbSession, clock: ClockOfServer, days: Days = 30,
     repositories = _groups(session, Repository.name, published, of_repository)
     reviews = sum(group.reviews for group in repositories)
     ready = sum(group.ready_reviews for group in repositories)
+    tokens, tokens_per_review = session.execute(_of_reviews(sa.select(*TOKENS).select_from(Review), published)).one()
     per_day = _reviews_per_day(session, published)
     severities = dict.fromkeys(SEVERITIES, 0) | _findings_by(session, Finding.severity, published)
     return StatisticsAnswer(
@@ -93,7 +104,8 @@ def read_statistics(session: DbSession, clock: ClockOfServer, days: Days = 30,
         totals=Totals(  # a pull request has one repository, so the sums count nothing twice
             reviews=reviews, pull_requests=sum(group.pull_requests for group in repositories),
             findings=sum(group.findings for group in repositories),
-            ready_percent=100 * ready / reviews if reviews else None),
+            ready_percent=100 * ready / reviews if reviews else None,
+            tokens=tokens, tokens_per_review=tokens_per_review),
         medians=_medians(session, period, published, of_repository),
         days=[DayAnswer(day=day, reviews=per_day.get(day, 0))
               for day in (first + timedelta(days=number) for number in range(days))],
@@ -135,11 +147,13 @@ def _groups(session: DbSession, column: InstrumentedAttribute, published: Condit
         sa.select(column, sa.func.count(), sa.func.count(PullRequest.id.distinct()),
                   sa.func.coalesce(sa.func.sum(of_review.c.all), 0),
                   sa.func.coalesce(sa.func.sum(of_review.c.critical), 0),
-                  sa.func.count().filter(Review.ready))
+                  sa.func.count().filter(Review.ready), *TOKENS)
         .select_from(Review).outerjoin(of_review, of_review.c.review_id == Review.id), published).group_by(column)
     groups = {name: ReviewGroup(name=name, reviews=reviews, pull_requests=pull_requests, findings=findings,
-                                critical_findings=critical, ready_reviews=ready)
-              for name, reviews, pull_requests, findings, critical, ready in session.execute(query)}
+                                critical_findings=critical, ready_reviews=ready,
+                                tokens=tokens, tokens_per_review=per_review)
+              for name, reviews, pull_requests, findings, critical, ready, tokens, per_review
+              in session.execute(query)}
     # The bot does not follow the pull requests of a repository that is off or removed: "open" can be long out of date.
     still_open = (sa.select(column, sa.func.count()).select_from(PullRequest).join(PullRequest.repository)
                   .where(PullRequest.state == PullRequestState.OPEN, Repository.is_on, Repository.removed_at.is_(None),

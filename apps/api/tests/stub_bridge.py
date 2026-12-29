@@ -13,6 +13,7 @@ from pathlib import Path
 HOME = Path(__file__).resolve().parent
 REPOSITORY = os.environ.get("PRBOT_REPO", "")
 FOLDER = REPOSITORY.replace("/", "__")
+BOT = "the bot"
 PULL = ("number", "title", "author", "head", "draft", "state", "url", "created_at", "merged_at", "closed_at",
         "reviewed", "skipped", "selected")
 
@@ -22,9 +23,9 @@ class Stop(BaseException):
 
 
 class Problem(Exception):
-    def __init__(self, code, text):
+    def __init__(self, code, text, **more):
         super().__init__(text)
-        self.code = code
+        self.code, self.more = code, more
 
 
 def read(name, default=None):
@@ -111,6 +112,7 @@ def run():
         return {"outcome": "skipped", "head": head}
     tell("log", text=f"#{ARGS.number} start", problem=False)
     failure = pr["failures"].pop(0) if pr["failures"] else {}
+    report = pr["reports"].pop(0) if pr["reports"] else {}
     write(f"pulls/{FOLDER}/{ARGS.number}.json", pr)
 
     def fail(place):
@@ -120,6 +122,8 @@ def run():
             print(failure["text"], file=sys.stderr, flush=True)
             os._exit(9)
         tell("log", text=f"#{ARGS.number} FAILED: {failure['text']}", problem=True)
+        if failure["code"] == "limit":
+            raise Problem("limit", failure["text"], limit=failure["limit"], resets_at=failure["resets_at"])
         if ARGS.attempt >= 3:
             set_status(head, "error", "The review failed")
         raise Problem(failure["code"], failure["text"])
@@ -133,6 +137,10 @@ def run():
     tell("step", name="reviewer asked")
     add("asked.jsonl", [REPOSITORY, ARGS.number])
     gate("asked")
+    if report.get("limits"):
+        tell("limits", **report["limits"])
+    if report.get("tokens") is not None:
+        tell("tokens", tokens=report["tokens"])
     fail("asked")
     tell("step", name="reviewer answered")
     if read("dry-run"):
@@ -157,17 +165,91 @@ def recover():
 
 
 def status():
+    gate("status")
+    if read("dry-run"):
+        return {"head": ARGS.head, "before": None, "set": False}
     before = status_of(ARGS.head)
-    if not ARGS.always and before != "pending":
+    if ARGS.state == "error" and not ARGS.always and before != "pending":
         return {"head": ARGS.head, "before": before, "set": False}
     set_status(ARGS.head, ARGS.state, ARGS.text)
     return {"head": ARGS.head, "before": before, "set": True}
 
 
+def signals():
+    """Each pull request has one file for its reactions and comments. The worker never runs two calls for one."""
+    gate("signals")
+    out = {"reaction": None, "comment": None, "refused": {}, "off": []}
+    if read("dry-run"):
+        return out | {"off": ["reaction", "comment"]}
+    file = f"signals/{FOLDER}-{ARGS.number}.json"
+    github, wanted = read(file, {"reactions": [], "comments": []}), ARGS.reaction
+    if read("settings.json", {}).get("reaction") == "":
+        wanted, out["off"] = None, ["reaction"]
+
+    def own(kind):
+        return [item for item in github[kind] if item["user"] == BOT]
+
+    def ask(what, change):
+        """One request to GitHub. The test can refuse it, also when GitHub has done it."""
+        refused = read(f"refused-{what}.json")
+        if not refused or refused["done"]:
+            change()
+            write(file, github)
+            add("signals.jsonl", [REPOSITORY, ARGS.number, what])
+        if refused:
+            raise Problem("failed", refused["text"])
+
+    def react():
+        if refused := read("refused-reactions.json"):
+            raise Problem("failed", refused["text"])
+        there = own("reactions")
+        out["reaction"] = there[0]["content"] if there else None
+        for item in [item for item in there if item["content"] != wanted]:
+            ask(f"delete {item['content']}", lambda item=item: github["reactions"].remove(item))
+            out["reaction"] = None
+        if wanted and out["reaction"] != wanted:
+            ask(wanted, lambda: github["reactions"].append({"user": BOT, "content": wanted}))
+            out["reaction"] = wanted
+
+    def explain():
+        def note():
+            out["comment"] = next(({"id": item["id"], "text": item["text"]} for item in own("comments")), None)
+
+        note()
+        if not ARGS.comment:
+            for item in own("comments"):
+                ask("delete comment", lambda item=item: github["comments"].remove(item))
+        elif not own("comments"):
+            number = 5_000_000_000 + len(lines("signals.jsonl"))  # more than 32 bits, as the numbers of GitHub
+            ask("comment", lambda: github["comments"].append({"id": number, "user": BOT, "text": ARGS.comment}))
+        elif own("comments")[0]["text"] != ARGS.comment:
+            ask("change comment", lambda: own("comments")[0].update(text=ARGS.comment))
+        note()
+
+    for part, bring in (("reaction", react), ("comment", explain)):
+        del out[part]
+        try:
+            bring()
+        except Problem as problem:
+            out["refused"][part] = str(problem)
+    return out
+
+
 def settings():
+    """The values of the test count as the common settings of the server. The ones of the team leads are stronger."""
     gate("settings")
-    value = {"max_parallel": 2, "skip_repos": []} | read("settings.json", {}) | TEAM.get("common", {})
-    return {"settings": {key: {"value": item, "source": "config"} for key, item in value.items()}}
+    places = {"config": {"max_parallel": 2, "skip_repos": []} | read("settings.json", {}),
+              "team_common": TEAM.get("common", {}), "team_repository": TEAM.get("repository", {})}
+    return {"settings": {key: {"value": value, "source": place}
+                         for place, values in places.items() for key, value in values.items()}}
+
+
+def limits():
+    """The answer that the test gave to `Reviewer.limits`."""
+    gate("limits")
+    if not (found := read("limits.json")):
+        raise Problem("failed", "The model did not answer")
+    return found
 
 
 def select():
@@ -204,7 +286,7 @@ def stop(*_):
 
 
 parser = argparse.ArgumentParser()
-parser.add_argument("command", choices=["repos", "select", "run", "recover", "status", "settings"])
+parser.add_argument("command", choices=["repos", "select", "run", "recover", "status", "signals", "settings", "limits"])
 parser.add_argument("number", type=int, nargs="?")
 parser.add_argument("state", nargs="?")
 parser.add_argument("text", nargs="?")
@@ -212,10 +294,14 @@ parser.add_argument("--attempt", type=int)
 parser.add_argument("--asked", action="store_true")
 parser.add_argument("--head")
 parser.add_argument("--always", action="store_true")
+parser.add_argument("--reaction", choices=["eyes", "rocket"])
+parser.add_argument("--comment")
 ARGS = parser.parse_args()
 TEAM = json.loads(Path(os.environ["PRBOT_TEAM_SETTINGS"]).read_text()) if os.environ.get("PRBOT_TEAM_SETTINGS") else {}
 ANSWERS = queue.SimpleQueue()
 add("calls.jsonl", {"args": sys.argv[1:], "environment": dict(os.environ), "team": TEAM, "pid": os.getpid()})
+if ARGS.command in ("signals", "status"):
+    add("at-once.jsonl", [REPOSITORY, ARGS.number, 1])
 try:
     if ARGS.command == "run":
         signal.signal(signal.SIGTERM, signal.SIG_IGN if (HOME / "ignores-term").exists() else stop)
@@ -227,7 +313,9 @@ try:
 except Stop:
     final, code = {"event": "stopped"}, 3
 except Problem as problem:
-    final, code = {"event": "error", "code": problem.code, "text": str(problem), "head": ARGS.head}, 1
+    final, code = {"event": "error", "code": problem.code, "text": str(problem), "head": ARGS.head, **problem.more}, 1
+if ARGS.command in ("signals", "status"):
+    add("at-once.jsonl", [REPOSITORY, ARGS.number, -1])
 tell(**final)
 sys.stdout.flush()
 os._exit(code)

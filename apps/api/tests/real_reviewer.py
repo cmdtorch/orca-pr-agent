@@ -11,7 +11,7 @@ import pytest
 from platform_api.settings import load_settings
 
 sys.path.append(str(Path(__file__).resolve().parents[3]))
-from tests.support import Bot, answer, finding  # noqa: E402
+from tests.support import Bot, answer, finding, stop_server  # noqa: E402
 from tests.test_bridge import CLAUDE, GH, REFUSED  # noqa: E402
 
 __all__ = ["REFUSED", "RealReviewer", "answer", "finding", "real_reviewer", "real_settings"]
@@ -39,7 +39,8 @@ class RealReviewer:
         self.server = socket.socket(socket.AF_UNIX)
         self.server.bind(address)
         self.server.listen()
-        threading.Thread(target=self._serve, daemon=True).start()
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
         self.pr = self.bot.open_pr()
 
     def _serve(self):
@@ -85,7 +86,7 @@ def real_reviewer(tmp_path, monkeypatch):
     for name, value in reviewer.environment.items():
         monkeypatch.setenv(name, value)
     yield reviewer
-    reviewer.server.close()
+    stop_server(reviewer.server, reviewer.thread)
     assert reviewer.bot.problems == [], "the reviewer did something the stubs do not know"
 
 
