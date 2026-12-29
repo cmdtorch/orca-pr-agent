@@ -52,7 +52,9 @@ const cell = (row: ReturnType<typeof inTable>, column: string) => row.locator(`[
 // @scenario web-app :: Link without a session
 test('the link to a review opens it after the sign-in', async ({ page, admin, newLead, newRepository }) => {
   const repository = await newRepository()
+  hold('asked')
   const { id } = await repository.open(12, { title: 'Say hello' })
+  release('asked')
   await expect.poll(async () => (await admin.ask<{ state: string }>('GET', `/reviews/${id}`)).state).toBe('done')
   const lead = await newLead()
 
