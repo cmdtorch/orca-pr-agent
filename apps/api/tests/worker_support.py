@@ -175,7 +175,7 @@ class Reviewer:
 
     def _signals(self, number, repository):
         path = self._signals_file(number, repository)
-        return json.loads(path.read_text()) if path.exists() else {"reactions": [], "comments": []}
+        return json.loads(path.read_text()) if path.exists() else {"reactions": [], "comments": [], "changed": []}
 
     def _set_signals(self, number, repository, signals):
         path = self._signals_file(number, repository)
@@ -203,7 +203,7 @@ class Reviewer:
     def changed_signals(self, number=1, repository=REPOSITORY):
         """What the bot changed on a pull request, the oldest first: "eyes", "delete eyes", "comment",
         "change comment", "delete comment"..."""
-        return [what for name, of, what in self._lines("signals") if (name, of) == (repository, number)]
+        return self._signals(number, repository)["changed"]
 
     def refuses(self, what, text="GitHub did not answer", done=False):
         """From now on GitHub refuses this change of `changed_signals`, or the reading of all "reactions", until
