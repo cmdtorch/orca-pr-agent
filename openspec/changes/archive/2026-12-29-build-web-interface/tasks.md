@@ -280,9 +280,9 @@ Shared: database
   built files. Verify that the test file `src/app/phone.browser.test.tsx` passes.
 - [x] 15.3 Run the change's own test files, each with its one-file command, and `npm --prefix apps/web run check`, and
   fix what fails. Verify that all pass.
-- [ ] 15.4 Write `apply-report.md` as `openspec/protocols/apply.md` section 7 says, with the four manual checks of the
+- [x] 15.4 Write `apply-report.md` as `openspec/protocols/apply.md` section 7 says, with the four manual checks of the
   plan. Verify it with `node openspec/tooling/checks/check-apply-report.mjs --change build-web-interface`.
-- [ ] 15.5 Verify that `node openspec/tooling/checks/check-traceability.mjs --change build-web-interface --markers`
+- [x] 15.5 Verify that `node openspec/tooling/checks/check-traceability.mjs --change build-web-interface --markers`
   reports no error.
 
 ## Workflow follow-up
