@@ -129,15 +129,17 @@ export class Repository {
     return head
   }
 
-  /** Opens a pull request. Its review comes into the queue, and starts when it can. */
+  /** Opens a pull request. Its review comes into the queue, and starts when it can. A review that nothing holds can end
+   *  before this looks at the queue: hold it before. */
   async open(number: number, pull: Pull = {}): Promise<QueueEntry> {
     const head = this.set(number, pull)
     await this.event('pull_request', {
       action: 'opened', number, repository: { id: 1, full_name: this.name },
       pull_request: { number, head: { sha: head }, title: pull.title },
     })
-    await expect.poll(() => this.find(number), `the review of #${number} is in the queue`).toBeDefined()
-    return (await this.find(number))!
+    let entry: QueueEntry | undefined
+    await expect.poll(async () => (entry = await this.find(number)), `the review of #${number} is in the queue`).toBeDefined()
+    return entry!
   }
 
   /** Opens a pull request whose review does not end, so that the others of this repository wait. */
