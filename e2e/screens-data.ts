@@ -1,4 +1,4 @@
-/** The data of the approved screens in `openspec/changes/build-web-interface/sources/ui/`, for `screens.spec.ts`. */
+/** The data of the approved screens in `openspec/changes/archive/2026-12-29-build-web-interface/sources/ui/`, for `screens.spec.ts`. */
 import * as answers from '../apps/web/src/test/answers'
 import type { QueueEntry } from '../apps/web/src/api/types'
 
