@@ -167,6 +167,19 @@ class FailedReviewTest(StatusCase):
         self.attempt(3)
         self.assertEqual(self.pr.statuses, [PENDING] * 3 + [Status("pr-review", "error", "The review failed", "")])
 
+    # @scenario review-status :: Failure after a request
+    def test_failure_after_a_request(self):
+        self.attempt(1)
+        self.attempt(2)
+        self.bot.bridge("run", 1, "--attempt", 1, "--asked")
+        self.assertEqual(len(self.bot.reviewer.calls), 3)
+        self.assertEqual(self.pr.statuses, [PENDING] * 3)
+        self.bot.bridge("run", 1, "--attempt", 2, "--asked")
+        self.assertEqual(self.pr.statuses, [PENDING] * 4)
+        self.bot.bridge("run", 1, "--attempt", 3, "--asked")
+        self.assertEqual(self.pr.statuses, [PENDING] * 5 + [Status("pr-review", "error", "The review failed", "")])
+        self.assertEqual(self.pr.reviews, [])
+
     def push(self):
         """A new commit whose quiet time is over. Returns the commit before it."""
         old = self.pr.head
