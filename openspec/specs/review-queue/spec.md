@@ -9,7 +9,8 @@ lead ask for, cancel and repeat a review.
 
 ### Requirement: Every review has one state
 The server SHALL give each review one of the states `waiting`, `running`, `done`, `failed` or `cancelled`. A review
-between two attempts is `waiting`.
+between two attempts is `waiting`. An attempt that the model refuses because of a used-up limit does not count: it adds
+nothing to the number of attempts and brings no pause of 5 minutes.
 
 #### Scenario: Successful review
 - **WHEN** a waiting review starts and its result is published on GitHub
@@ -33,6 +34,11 @@ between two attempts is `waiting`.
 #### Scenario: Requested review after a merge of the base branch
 - **WHEN** a team lead asks for a review of a pull request that got only a merge of the base branch since its last review
 - **THEN** a new review is published on GitHub and its state is `done`
+
+#### Scenario: Limit refusal is not a failed attempt
+- **WHEN** the model refuses the first attempt of a review because a limit of the subscription is used up
+- **THEN** its state is `waiting` and its number of attempts is 0
+- **AND** the next attempt starts when the limit allows it, without a pause of 5 minutes
 
 ### Requirement: A pull request is in the queue once
 The server SHALL hold at most one waiting or running review for a pull request. A commit that arrives while the review
@@ -74,7 +80,8 @@ rule covers by then is not reviewed.
 
 ### Requirement: The order of the queue is fixed
 The server SHALL start reviews that a team lead asked for first, in the order of the requests. It starts all other
-reviews in the order in which they came into the queue. A review keeps its place between two attempts.
+reviews in the order in which they came into the queue. A review keeps its place between two attempts. A review that a
+team lead moves to the front goes before all others, also before earlier requests.
 
 #### Scenario: Order of arrival
 - **WHEN** reviews of two repositories came into the queue one after the other and one place becomes free
@@ -100,6 +107,11 @@ reviews in the order in which they came into the queue. A review keeps its place
 #### Scenario: Quiet time does not hold others
 - **WHEN** the first review of the queue waits for the end of its quiet time and a place is free
 - **THEN** the next review starts
+
+#### Scenario: Moved review goes before requests
+- **WHEN** a team lead asked for reviews of the pull requests 9 and 4, and a team lead moves the waiting review of 7 to
+  the front
+- **THEN** they start in the order 7, 9, 4
 
 ### Requirement: The number of running reviews is limited
 The server SHALL run at most `max_parallel` reviews at one time over all repositories, and at most one review of a
