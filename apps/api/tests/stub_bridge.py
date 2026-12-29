@@ -176,13 +176,14 @@ def status():
 
 
 def signals():
-    """Each pull request has one file for its reactions and comments. The worker never runs two calls for one."""
+    """Each pull request has one file for its reactions, its comments and what the bot `changed`: so a test that sees a
+    change sees its entry too. The worker never runs two calls for one."""
     gate("signals")
     out = {"reaction": None, "comment": None, "refused": {}, "off": []}
     if read("dry-run"):
         return out | {"off": ["reaction", "comment"]}
     file = f"signals/{FOLDER}-{ARGS.number}.json"
-    github, wanted = read(file, {"reactions": [], "comments": []}), ARGS.reaction
+    github, wanted = read(file, {"reactions": [], "comments": [], "changed": []}), ARGS.reaction
     if read("settings.json", {}).get("reaction") == "":
         wanted, out["off"] = None, ["reaction"]
 
@@ -194,8 +195,8 @@ def signals():
         refused = read(f"refused-{what}.json")
         if not refused or refused["done"]:
             change()
+            github["changed"].append(what)
             write(file, github)
-            add("signals.jsonl", [REPOSITORY, ARGS.number, what])
         if refused:
             raise Problem("failed", refused["text"])
 
@@ -220,7 +221,8 @@ def signals():
             for item in own("comments"):
                 ask("delete comment", lambda item=item: github["comments"].remove(item))
         elif not own("comments"):
-            number = 5_000_000_000 + len(lines("signals.jsonl"))  # more than 32 bits, as the numbers of GitHub
+            # More than 32 bits, as the numbers of GitHub
+            number = 5_000_000_000 + 1000 * ARGS.number + len(github["changed"])
             ask("comment", lambda: github["comments"].append({"id": number, "user": BOT, "text": ARGS.comment}))
         elif own("comments")[0]["text"] != ARGS.comment:
             ask("change comment", lambda: own("comments")[0].update(text=ARGS.comment))
