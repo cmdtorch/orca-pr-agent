@@ -2,6 +2,7 @@
 
 A test class inherits `BotCase` and gets a fresh `self.bot`. `Bot.command` runs a command of prbot.py the way a new
 process does: the script is loaded again and its `__main__` part runs. State stays in the files of the temporary folder.
+`Bot.bridge` does the same with bridge.py and gives its messages.
 
 The environment variable PRBOT_UNDER_TEST=<path of a prbot.py> makes the tests use that file in place of the
 repository's one. Break a rule in a copy and run the tests on it, to see that they fail:
@@ -16,8 +17,8 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import types
@@ -132,7 +133,7 @@ class PullRequest:
         self.title, self.base, self.branch = title, base, branch or f"feature-{number}"
         self.author, self.is_bot, self.labels, self.draft = author, is_bot, list(labels), draft
         self.created_at, self.additions, self.deletions = created_at or bot.clock.iso(), additions, deletions
-        self.state = "OPEN"
+        self.state, self.merged_at, self.closed_at = "OPEN", None, None
         self.reviews = []  # as the bot published them: id, user, state, commit_id, body, comments, html_url
         self.line_comments, self.comments = [], []  # oldest first
         self.resolved = {}  # {id of the first comment of a discussion: who resolved it}
@@ -159,6 +160,11 @@ class PullRequest:
     def push(self):
         self.origin.git("update-ref", f"refs/pull/{self.number}/head", self.branch)
         return self.head
+
+    def close(self, merged=False):
+        """Closes or merges the pull request now."""
+        self.state, self.closed_at = "MERGED" if merged else "CLOSED", self.bot.clock.iso()
+        self.merged_at = self.closed_at if merged else None
 
     @property
     def statuses(self):
@@ -204,7 +210,7 @@ class PullRequest:
         data = {"number": self.number, "title": self.title, "body": "", "state": self.state, "isDraft": self.draft,
                 "author": {"login": self.author, "is_bot": self.is_bot}, "labels": [{"name": x} for x in self.labels],
                 "baseRefName": self.base, "headRefName": self.branch, "headRefOid": self.head,
-                "createdAt": self.created_at, "mergedAt": None, "closedAt": None,
+                "createdAt": self.created_at, "mergedAt": self.merged_at, "closedAt": self.closed_at,
                 "url": f"https://github.com/{REPO}/pull/{self.number}", "changedFiles": len(counts),
                 "additions": added if self.additions is None else self.additions,
                 "deletions": deleted if self.deletions is None else self.deletions}
@@ -280,8 +286,8 @@ class GitHub:
             if options.pop("-R", "") == REPO and "--json" in options:
                 fields = options.pop("--json")
                 if cmd[2] == "view" and not options:
-                    return "pr view", lambda: self.prs[int(cmd[3])].json(fields)
-                if cmd[2] == "list" and options == {"--state": "open", "--limit": "100"}:
+                    return "pr view", lambda: self.view(cmd, fields)
+                if cmd[2] == "list" and options in ({"--state": "open", "--limit": n} for n in ("100", "1000")):
                     return "pr list", lambda: [pr.json(fields) for _, pr in sorted(self.prs.items(), reverse=True)
                                                if pr.state == "OPEN"]
         if cmd[1] != "api":
@@ -319,6 +325,12 @@ class GitHub:
                     break
                 return name, lambda: self.answer(name, cmd, m.groups(), fields, query)
         self.unknown(cmd)
+
+    def view(self, cmd, fields):
+        if int(cmd[3]) not in self.prs:
+            self.error(cmd, f"GraphQL: Could not resolve to a PullRequest with the number of {cmd[3]}. "
+                            "(repository.pullRequest)")
+        return self.prs[int(cmd[3])].json(fields)
 
     def answer(self, name, cmd, args, fields, query):
         if name == "settings file":  # the default branch, unless the call names another one
@@ -365,7 +377,8 @@ class GitHub:
         number = self.new_id()
         review = {"id": number, "user": {"login": ME}, "commit_id": data["commit_id"], "body": data["body"],
                   "state": {"APPROVE": "APPROVED", "COMMENT": "COMMENTED"}[data["event"]], "comments": data["comments"],
-                  "html_url": f"https://github.com/{REPO}/pull/{pr.number}#pullrequestreview-{number}"}
+                  "html_url": f"https://github.com/{REPO}/pull/{pr.number}#pullrequestreview-{number}",
+                  "submitted_at": self.bot.clock.iso()}
         pr.reviews.append(review)
         for c in data["comments"]:
             pr.line_comment(ME, c["body"], c["path"], c["line"])
@@ -412,15 +425,39 @@ class GitHub:
         return {"id": self.new_id(), "user": {"login": user}, "body": text, "created_at": self.bot.clock.iso()}
 
 
+class App:
+    """Answers the calls that the bot makes as the GitHub App (`app_api`). Each sign-in gives a new token."""
+
+    def __init__(self, repos=(REPO,)):
+        self.repos, self.tokens, self.error = list(repos), [], None
+
+    def api(self, path, token, method="GET"):
+        if self.error:
+            raise OSError(self.error)
+        if path == "/app/installations?per_page=100":
+            return [{"id": 1, "suspended_at": None}]
+        if path == "/app/installations/1/access_tokens" and method == "POST":
+            self.tokens.append(f"app-token-{len(self.tokens) + 1}")
+            return {"token": self.tokens[-1]}
+        if path == "/installation/repositories?per_page=100&page=1":
+            return {"repositories": [{"full_name": name, "archived": False} for name in self.repos]}
+        if path in [f"/repos/{name}/installation" for name in self.repos]:
+            return {"id": 1, "app_slug": ME}
+        raise AssertionError(f"unknown call of the App: {method} {path}")
+
+
 class Reviewer:
     """Stands in for `claude`: gives `answer`, or fails with the text `error`."""
 
     def __init__(self, bot):
         self.bot, self.answer, self.error, self.calls = bot, answer(), None, []
+        self.output = None  # what `claude` prints when it fails
 
     def run(self, cmd, input, cwd, **_):
         files = {f.name: f.read_text() for f in sorted(Path(cwd).iterdir()) if f.is_file()}
         self.calls.append(ReviewerCall(input, list(cmd), files, copy.deepcopy(self.bot.github.statuses)))
+        if self.output:
+            return subprocess.CompletedProcess(cmd, 1, json.dumps(self.output), "")
         if self.error:
             return subprocess.CompletedProcess(cmd, 1, "", self.error)
         return subprocess.CompletedProcess(cmd, 0, json.dumps({"structured_output": self.answer}), "")
@@ -434,6 +471,7 @@ class Bot:
         self.home.mkdir()
         for file in [SOURCE / "config.json", *SOURCE.glob("*.md")]:
             shutil.copy(file, self.home)
+        shutil.copy(SOURCE / "bridge.py", self.home)
         shutil.copy(os.environ.get("PRBOT_UNDER_TEST") or SOURCE / "prbot.py", self.home / "prbot.py")
         tree = ast.parse((self.home / "prbot.py").read_text())
         self.main = ast.Module([tree.body.pop()], [])  # `if __name__ == "__main__":`
@@ -444,6 +482,7 @@ class Bot:
         self.clock = Clock()
         self.origin = Origin(folder / "github" / f"{REPO}.git", self.clock)
         self.github, self.reviewer = GitHub(self), Reviewer(self)
+        self.app = None  # `use_app` sets it
         self.workers = 0  # how many background workers `tick` started
         self.output = ""  # what the last command printed
         self.configure(server={"claude_config_dir": str(folder / "claude"), "repos": {REPO: {}}})
@@ -452,9 +491,10 @@ class Bot:
         self.problems.append(text)
         raise AssertionError(text)
 
-    def configure(self, common={}, server={}, repo={}, dashboard={}, since=None):
+    def configure(self, common={}, server={}, repo={}, dashboard={}, team={}, since=None):
         """Adds settings: `common` to config.json, `server` to config.local.json, `repo` to its part for this
-        repository, `dashboard` to the database. `since`: when the bot found the repository ("2026-01-10T12:00:00Z")."""
+        repository, `dashboard` to the common values of the team leads and `team` to their values for this repository.
+        `since`: when the bot found the repository ("2026-01-10T12:00:00Z")."""
         local = self.home / "config.local.json"
         for path, changes in ((self.home / "config.json", common), (local, server)):
             path.write_text(json.dumps((json.loads(path.read_text()) if path.exists() else {}) | changes))
@@ -464,12 +504,17 @@ class Bot:
             local.write_text(json.dumps(found))
         if since:
             (self.home / "data" / "repos.json").write_text(json.dumps({REPO: {"since": since}}))
+        if dashboard or team:
+            file = self.home / "data" / "team-settings.json"
+            found = json.loads(file.read_text()) if file.exists() else {"common": {}, "repository": {}}
+            file.write_text(json.dumps({"common": found["common"] | dashboard, "repository": found["repository"] | team}))
+            os.environ["PRBOT_TEAM_SETTINGS"] = str(file)  # `BotCase` restores the environment
         self.load()
-        if dashboard:
-            with contextlib.closing(sqlite3.connect(self.home / "data" / "bot.db")) as con, con:
-                con.executemany("insert or replace into settings values (?, ?)",
-                                [(k, json.dumps(v)) for k, v in dashboard.items()])
-            self.load()
+
+    def use_app(self, *repos):
+        """The bot works as a GitHub App that is installed on `repos` (or on the repository under review)."""
+        self.app = App(repos or (REPO,))
+        self.configure(server={"github_app": {"app_id": 7, "key": "/none/app.pem"}})
 
     def load(self):
         """A new process of the bot: `prbot` is a fresh module that reads the files of the temporary folder."""
@@ -482,6 +527,8 @@ class Bot:
             return self.github.call(cmd, stdin) if cmd[0] == "gh" else real_run(*cmd, stdin=stdin)
 
         prbot.run = run
+        if self.app:
+            prbot.app_api, prbot.app_jwt = self.app.api, lambda: "jwt"
         prbot.time = self.clock
         prbot.subprocess = types.SimpleNamespace(run=self.run_program, Popen=self.start_worker, PIPE=subprocess.PIPE,
                                                  DEVNULL=subprocess.DEVNULL)
@@ -512,6 +559,21 @@ class Bot:
         finally:
             self.output = out.getvalue()
         return 0
+
+    def bridge(self, *args, publish="go"):
+        """Runs `bridge.py <args>`, as a new process, and returns its messages; the exit code is in `exit_code`.
+        `publish`: the answer of the server to the question whether to publish."""
+        prbot, out = self.load(), io.StringIO()
+        bridge = types.ModuleType("bridge")
+        exec(compile((self.home / "bridge.py").read_text(), self.home / "bridge.py", "exec"), bridge.__dict__)
+
+        def answer_server():
+            self.asked_at = list(self.github.writes)  # what the bot had written to GitHub when it asked
+            return publish
+
+        with mock.patch.dict(sys.modules, prbot=prbot), contextlib.redirect_stdout(out):
+            self.exit_code = bridge.main([str(arg) for arg in args], answer_server)
+        return [json.loads(line) for line in out.getvalue().splitlines()]
 
     def settings(self):
         """The settings a new process works with, after it read the repository's file (at most every 15 minutes)."""

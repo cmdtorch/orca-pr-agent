@@ -230,6 +230,18 @@ class FailedReviewTest(SelectionCase):
         self.fail_review(pr, times=2)  # the count started again: the new commit has three attempts too
         self.assert_selects(1)
 
+    # @scenario pull-request-selection :: Repeat after three failures
+    def test_repeat_after_three_failures(self):
+        pr = self.bot.open_pr()
+        self.fail_review(pr, times=3)
+        self.assert_selects()
+        for attempt in (1, 2, 3):  # the server gives a repeated review a fresh count
+            [error] = [m for m in self.bot.bridge("run", 1, "--attempt", attempt, "--asked") if m["event"] == "error"]
+            self.assertIn("overloaded", error["text"])
+            self.assertEqual(len(self.bot.reviewer.calls), 3 + attempt)
+            self.assert_selects(*[1] if attempt < 3 else [])  # another attempt is left only after the first two
+        self.assertEqual(pr.reviews, [])
+
 
 class RequestedReviewTest(SelectionCase):
     # @scenario pull-request-selection :: Requested review of a draft

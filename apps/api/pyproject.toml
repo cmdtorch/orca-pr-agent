@@ -1,0 +1,23 @@
+[project]
+name = "platform-api"
+version = "0.1.0"
+description = "The API, the review worker and the scheduler of the review platform"
+requires-python = ">=3.13"
+dependencies = [
+  "alembic",
+  "argon2-cffi",
+  "fastapi",
+  "psycopg[binary]",
+  "redis",
+  "sqlalchemy[asyncio]",
+  "taskiq",
+  "taskiq-redis",
+  "uvicorn",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["platform_api"]

@@ -1,0 +1,10 @@
+# Nothing comes into the image except what is named here. So no setting, key or data of this server can.
+*
+!pyproject.toml
+!uv.lock
+!apps/api/pyproject.toml
+!apps/api/platform_api
+!auto-review/*.py
+!auto-review/*.md
+!auto-review/config.json
+**/__pycache__

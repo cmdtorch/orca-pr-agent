@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "url": "http://127.0.0.1:8765/",
+  "start": "python3 dashboard/server.py",
+  "stop": null,
+  "status": 200,
+  "error": null,
+  "seconds": 2.2,
+  "at": "2026-12-28T21:13:19.785Z",
+  "output": ""
+}

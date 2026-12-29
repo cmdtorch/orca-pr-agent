@@ -25,7 +25,7 @@ class SupportTest(BotCase):
         pr = self.bot.open_pr()
         self.bot.command("work")
         prbot = self.bot.prbot
-        for path in (prbot.HOME, prbot.LOCAL, prbot.DATA, prbot.DB, prbot.HISTORY, prbot.Path.home()):
+        for path in (prbot.HOME, prbot.LOCAL, prbot.DATA, prbot.KNOWN, prbot.HISTORY, prbot.Path.home()):
             self.assertTrue(path.is_relative_to(self.folder), path)
         [review] = pr.reviews
         self.assertEqual((review["user"]["login"], review["state"], review["commit_id"]), (ME, "COMMENTED", pr.head))
@@ -140,12 +140,40 @@ class OrderTest(SettingsCase):
         settings = self.bot.settings()
         self.assertEqual((settings["language"], settings["max_findings"]), ("French", 5))
 
+    # @scenario repository-settings :: Team lead against the file
+    def test_team_lead_against_the_file(self):
+        self.bot.write_repo_file({"language": "Russian", "max_findings": 5})
+        self.assertEqual(self.bot.settings()["language"], "Russian")
+        self.bot.configure(dashboard={"language": "French"}, team={"language": "German"})
+        settings = self.bot.settings()
+        self.assertEqual((settings["language"], settings["max_findings"]), ("German", 5))
+
     # @scenario repository-settings :: Server settings for one repository
     def test_server_settings_for_one_repository(self):
-        self.bot.configure(repo={"language": "Spanish"})
+        self.bot.configure(repo={"language": "Spanish"}, team={"language": "German"})
         self.bot.write_repo_file({"language": "Russian", "max_findings": 5})
         settings = self.bot.settings()
         self.assertEqual((settings["language"], settings["max_findings"]), ("Spanish", 5))
+
+
+class TeamLeadTest(SettingsCase):
+    """The file with the values of the team leads takes only the settings that a team lead can change."""
+
+    def test_settings_that_a_team_lead_cannot_change(self):
+        server = {"approve_others": False, "approve_max_changed_lines": 400, "skip_repos": ["acme/old"], "dry_run": False}
+        self.bot.configure(server=server | {"model": "opus"})
+        wrong = {key: value for key, value in [("approve_others", True), ("approve_max_changed_lines", 0),
+                                               ("skip_repos", []), ("dry_run", True), ("repo", "acme/other")]}
+        self.bot.configure(dashboard=wrong | {"model": "haiku"}, team=wrong | {"model": "sonnet", "max_findings": 4})
+        settings = self.bot.settings()
+        self.assertEqual({key: settings[key] for key in server}, server)
+        self.assertEqual((settings["repo"], settings["model"], settings["max_findings"]), (REPO, "haiku", 4))
+
+    def test_file_of_the_team_leads_cannot_be_read(self):
+        self.bot.configure(dashboard={"language": "French"})
+        (self.bot.home / "data" / "team-settings.json").write_text("no JSON")
+        with self.assertRaises(ValueError):  # a review with the wrong settings would be worse
+            self.bot.load()
 
 
 class ReadingTest(SettingsCase):

@@ -4,7 +4,9 @@ auto-review/config.local.json
 auto-review/projects/*
 !auto-review/projects/EXAMPLE.md
 __pycache__/
+.venv/
 *.pem
+.env
 # Orca writes these
 AGENTS.md
 CLAUDE.md
