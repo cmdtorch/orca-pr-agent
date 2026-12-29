@@ -11,6 +11,7 @@ import httpx2 as httpx
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from alembic.script import ScriptDirectory
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from platform_api.app import create_app
@@ -186,11 +187,12 @@ def test_an_account_signs_in_after_an_update(empty_database_url, settings, clock
         connection.execute(sa.text("INSERT INTO accounts (login, password_hash, created_at) VALUES ('anna', :hash, "
                                    "now())"), {"hash": PasswordHasher().hash(PASSWORD)})
     monkeypatch.setattr(migrate, "VERSIONS", [*migrate.VERSIONS, tmp_path])
-    (tmp_path / "update.py").write_text(dedent("""\
+    before = ScriptDirectory.from_config(migrate.alembic_config()).get_current_head()
+    (tmp_path / "update.py").write_text(dedent(f"""\
         import sqlalchemy as sa
         from alembic import op
 
-        revision, down_revision = "update", "0001"
+        revision, down_revision = "update", {before!r}
 
 
         def upgrade():

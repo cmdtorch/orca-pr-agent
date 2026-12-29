@@ -36,7 +36,7 @@ CLAUDE = """#!{python}
 import json, sys
 with open({asked!r}, "a") as file:
     file.write(json.dumps([sys.argv, sys.stdin.read()]) + "\\n")
-print(open({answer!r}).read())
+print(json.dumps({{"type": "result", **json.load(open({answer!r}))}}))
 """
 
 
@@ -174,7 +174,7 @@ def test_turn_a_repository_off(client, queue, reviewer, start_worker, session, l
     running = queue.waiting(1)
     reviewer.wait_for("asked")
     assert result(switch(client, SHOP, "off")) == (
-        200, {"name": SHOP, "is_on": False, "turned_off_by": "team_lead"})
+        200, {"name": SHOP, "is_on": False, "turned_off_by": "team_lead", "own_rules": 0})
     session.expire_all()
     assert (waiting.state, waiting.cancel_reason, waiting.cancelled_by) == (
         CANCELLED, "The repository was turned off", None)
@@ -196,7 +196,8 @@ def test_turn_a_repository_on(
     full_server.reviewer.pull(1, state="CLOSED")
     assert switch(client, SHOP, "off").status_code == 200
     full_server.start().wait_for_sweep()
-    assert result(switch(client, SHOP, "on")) == (200, {"name": SHOP, "is_on": True, "turned_off_by": None})
+    assert result(switch(client, SHOP, "on")) == (
+        200, {"name": SHOP, "is_on": True, "turned_off_by": None, "own_rules": 0})
     assert is_on(session, SHOP) is True
     until(lambda: full_server.running.sweeps == 2)  # it cannot find the pull request that opens now
     assert reviews() == []
@@ -281,10 +282,26 @@ def test_the_list_of_repositories(client, repositories, session, clock, reviewer
     reviewer.settings(skip_repos=["old", "acme/bot*"])
     assert switch(client, API, "off").status_code == 200
     assert result(client.get(REPOSITORIES)) == (200, [
-        {"name": API, "is_on": False, "turned_off_by": "team_lead"},
-        {"name": "acme/both", "is_on": False, "turned_off_by": "server_file"},
-        {"name": OLD, "is_on": False, "turned_off_by": "server_file"},
-        {"name": SHOP, "is_on": True, "turned_off_by": None}])
+        {"name": API, "is_on": False, "turned_off_by": "team_lead", "own_rules": 0},
+        {"name": "acme/both", "is_on": False, "turned_off_by": "server_file", "own_rules": 0},
+        {"name": OLD, "is_on": False, "turned_off_by": "server_file", "own_rules": 0},
+        {"name": SHOP, "is_on": True, "turned_off_by": None, "own_rules": 0}])
+
+
+def test_the_number_of_own_rules(client, repositories, reviewer):  # noqa: F811
+    def own_rules():
+        return {entry["name"]: entry["own_rules"] for entry in client.get(REPOSITORIES).json()}
+
+    client.patch(COMMON, json={"set": {"max_findings": 8, "language": "German"}})  # not of one repository
+    assert own_rules() == {SHOP: 0, API: 0}
+    rules = {"max_findings": 5, "skip_drafts": False, "skip_base_branches": ["^legacy/"]}
+    answer = client.patch(OF_SHOP, json={"set": rules})
+    assert answer.status_code == 200, answer.text
+    assert own_rules() == {SHOP: 3, API: 0}
+    assert switch(client, SHOP, "off").json()["own_rules"] == 3
+    assert switch(client, SHOP, "on").json()["own_rules"] == 3
+    assert client.patch(OF_SHOP, json={"remove": ["max_findings"]}).status_code == 200
+    assert own_rules() == {SHOP: 2, API: 0}
 
 
 # @scenario repository-settings :: No repositories

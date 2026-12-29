@@ -13,7 +13,7 @@ from taskiq.acks import AcknowledgeType
 from taskiq.api import run_receiver_task
 
 from ..clock import Clock
-from ..queue import changes
+from ..queue import changes, limits
 from ..queue.dispatch import dispatch
 from ..settings import Settings
 from ..triggers.events import Events
@@ -21,8 +21,9 @@ from ..triggers.sweep import Sweep
 from . import records
 from .bridge import Bridge, BridgeError
 from .broker import Broker
-from .records import OpenStatus, Subject
+from .records import Subject
 from .run import Run
+from .signals import Signals
 
 STOPPED = "The server stopped during the review"
 RUN_REVIEW = "run_review"  # the name of the task
@@ -54,17 +55,20 @@ class Worker:
     """There is only one. Everything here runs in one event loop; the database is asked in threads."""
 
     GIVE_UP_AFTER = timedelta(minutes=10)  # without an answer of GitHub about the last attempt
+    QUESTION_EVERY = timedelta(hours=1)  # while a limit is used up
 
     def __init__(self, settings: Settings, engine: sa.Engine, broker: Broker, clock: Clock, pace: Pace = Pace()):
         self.settings, self.engine, self.broker, self.clock, self.pace = settings, engine, broker, clock, pace
         self.bridge = Bridge(settings, kill_after=pace.kill_after)
-        self.events, self.sweep = Events(self), Sweep(self)
+        self.events, self.sweep, self.signals = Events(self), Sweep(self), Signals(self)
         self._active: set[int] = set()  # the reviews that a task works on
         self._unsettled: dict[int, Unsettled] = {}
         self._settling: set[int] = set()
-        self._status_pauses: dict[int, tuple[datetime, timedelta]] = {}  # by review: the next try, the pause before it
         self._problems: dict[str, str] = {}  # what does not work now: the text that is in the log already
-        self._max_parallel = 1  # until the settings were read
+        self.asks_about_limits = False  # the hourly question runs
+        self._asked_about_limits: datetime | None = None  # the last time
+        self._max_parallel: int | None = None  # None: the settings were not read yet
+        self._team_max_parallel: Any = None  # the value of the team leads at the last reading
         self._one_tick = asyncio.Lock()
         self._background: set[asyncio.Task] = set()
         self._stopping = False
@@ -75,6 +79,7 @@ class Worker:
         try:
             for review_id in await self._until_it_works(lambda: self.db(records.interrupted)):
                 self._keep_unsettled(review_id)
+            await self._until_it_works(self.signals.recover)
             async with asyncio.TaskGroup() as group:
                 group.create_task(self._every(self.pace.beat, self._beat))
                 group.create_task(self._every(self.pace.tick, self.tick))
@@ -117,7 +122,7 @@ class Worker:
         """A text of an error or a log entry, ready to be saved."""
         return records.clean(self.settings, text)
 
-    async def problem(self, key: str, text: str, about: OpenStatus | Subject | None = None) -> None:
+    async def problem(self, key: str, text: str, about: Subject | None = None) -> None:
         """A log entry about something that fails again and again: only the first time, until `works(key)`."""
         text = self.clean(text)
         if key not in self._problems:
@@ -173,33 +178,69 @@ class Worker:
                 await asyncio.sleep(self.pace.database_pause)
 
     async def _beat(self) -> None:
-        await self.db(records.beat, self.clock(), list(self._active))
+        await self.db(records.beat, self.clock(), list(self._active), self._max_parallel)
 
     async def tick(self) -> None:
-        """Does what waits. The statuses come before the start of reviews: the status `error` of a cancelled review must
-        not replace the `pending` of a new review of the same commit."""
+        """Does what waits. The signals come after the start of reviews, so a review that starts at once gets only 🚀."""
         async with self._one_tick:
             for review_id in await self.db(records.without_sign_of_life, self.clock()):
                 if review_id not in self._active and review_id not in self._unsettled:
                     self._keep_unsettled(review_id)
             for review_id in self._unsettled.keys() - self._settling:
                 self.start(self._settle(review_id))
-            await self._set_open_statuses()
+            await self._look_after_limits()
             await self._start_reviews()
+            await self.signals.look()
+
+    # A used-up limit
+
+    async def _look_after_limits(self) -> None:
+        """While a limit holds the queue the model is asked once an hour whether it works again. The answer can take two
+        minutes, and nothing waits for it."""
+        now = self.clock()
+        reported_at = await self.db(limits.hold_reported_at, now)
+        if not reported_at or self.asks_about_limits:
+            return
+        if now >= max(reported_at, self._asked_about_limits or reported_at) + self.QUESTION_EVERY:
+            self.asks_about_limits, self._asked_about_limits = True, now
+            self.start(self._ask_about_limits())
+
+    async def _ask_about_limits(self) -> None:
+        try:
+            answer = await self.bridge.call("limits", team=await self.db(records.team_settings), timeout=150)
+            await self.db(limits.save_answer, self.clock(), answer)
+        except BridgeError as error:
+            await self.problem("limits", f"The question about the used-up limit was not answered: {error}")
+        else:
+            self.works("limits")
+        finally:
+            self.asks_about_limits = False
+        await self.tick()  # the queue can go on
 
     # The start of reviews
 
     async def _start_reviews(self) -> None:
-        if not await self.db(records.something_can_start, self.clock()):
+        if not await self.db(records.something_can_start, self.clock()) and not await self._places_changed():
             return  # the settings are read only when their value counts
         max_parallel = await self._read_max_parallel()
         for review_id in await self.db(dispatch, self.clock(), max_parallel):
             await self.send(RUN_REVIEW, review_id)
 
+    async def _places_changed(self) -> bool:
+        """Whether the pages can show a wrong number of places: after the start of the worker, or after a change of the
+        team leads. While a limit holds the queue the number of the time before the start is enough."""
+        if self._max_parallel is None:
+            return not await self.db(limits.hold_of, self.clock())
+        team = await self.db(records.team_settings)
+        return team["common"].get("max_parallel") != self._team_max_parallel
+
     async def _read_max_parallel(self) -> int:
-        """The limit of now. While the settings cannot be read the last one counts."""
+        """The limit of now, which the row of the worker then has too. While the settings cannot be read the last one
+        counts, or 1."""
+        before, team = self._max_parallel, await self.db(records.team_settings)
+        self._team_max_parallel = team["common"].get("max_parallel")
         try:
-            found = await self.bridge.call("settings", team=await self.db(records.team_settings), timeout=20)
+            found = await self.bridge.call("settings", team=team, timeout=20)
             value = found["settings"]["max_parallel"]["value"]
             if type(value) is not int:
                 raise BridgeError("failed", f"`max_parallel` is not a number: {value}")
@@ -208,6 +249,9 @@ class Worker:
         else:
             self.works("settings")
             self._max_parallel = min(MOST_PARALLEL, max(1, value))
+        self._max_parallel = self._max_parallel or 1
+        if self._max_parallel != before:
+            await self._beat()
         return self._max_parallel
 
     async def run_review(self, review_id: int) -> None:
@@ -217,6 +261,7 @@ class Worker:
         self._active.add(review_id)
         try:
             if attempted := await self.db(records.start_attempt, review_id, self.clock()):
+                await self.signals.wait_for_status(attempted)
                 await Run(self, attempted).run()
         finally:
             self._active.discard(review_id)
@@ -274,27 +319,3 @@ class Worker:
                 return False
         await self.db(records.save_failed, attempted, self.clock(), unsettled.error, unsettled.pause)
         return True
-
-    # The status of cancelled reviews
-
-    async def _set_open_statuses(self) -> None:
-        found = await self.db(records.open_statuses)
-        self._status_pauses = {status.review_id: self._status_pauses[status.review_id] for status in found
-                               if status.review_id in self._status_pauses}
-        await asyncio.gather(*(self._set_open_status(status) for status in found))
-
-    async def _set_open_status(self, status: OpenStatus) -> None:
-        now, key = self.clock(), f"status {status.review_id}"
-        next_try, pause = self._status_pauses.get(status.review_id, (now, timedelta(seconds=30)))
-        if now < next_try:
-            return
-        try:
-            await self.bridge.call("status", status.number, "error", "The review was cancelled", "--head", status.head,
-                                   repository=status.repository, timeout=20)
-        except BridgeError as error:
-            self._status_pauses[status.review_id] = now + pause, min(pause * 2, timedelta(hours=1))
-            text = f"The status of the cancelled review of #{status.number} was not set: {error}"
-            await self.problem(key, text, status)
-        else:
-            await self.db(records.set_status_pending, status.review_id, False)
-            self.works(key)

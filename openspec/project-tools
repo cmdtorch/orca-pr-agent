@@ -1,2 +1,4 @@
 uv — tests
 git — tests
+node — tests, types, linter and build of apps/web
+npm — tests, types, linter and build of apps/web

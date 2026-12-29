@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "url": "http://127.0.0.1:8000/health",
+  "start": "uv run python apps/api/dev.py",
+  "stop": null,
+  "status": 200,
+  "error": null,
+  "seconds": 8.8,
+  "at": "2026-12-29T10:49:19.399Z",
+  "output": "The database is the one of DEV_DATABASE_URL\nThe product starts at http://127.0.0.1:8000/health. Ctrl+C stops it\n2026-12-29 11:49:13,207 INFO platform_api.worker.commands: The worker is running\nINFO:     Started server process [646777]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)\n2026-12-29 11:49:13,314 INFO platform_api.worker.commands: The scheduler is running\nINFO:     127.0.0.1:48126 - \"GET /health HTTP/1.1\" 200 OK\n2026-12-29 11:49:14,683 WARNING taskiq.receiver: The listenig task was cancelled.\nINFO:     Shutting down\nINFO:     Waiting for application shutdown.\nINFO:     Application shutdown complete.\nINFO:     Finished server process [646777]"
+}

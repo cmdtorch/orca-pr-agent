@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..db.models import (
+    Attempt,
     CommonSetting,
     Finding,
     LogEntry,
@@ -22,11 +24,14 @@ from ..db.models import (
     WorkerHeartbeat,
 )
 from ..masking import mask_secrets
-from ..queue import changes
+from ..queue import changes, limits
 from ..settings import Settings
 
 NO_SIGN_OF_LIFE = timedelta(minutes=2)
 DRY_RUN = "Dry run: nothing was sent to GitHub"
+# The tokens of a review, as a column of a statement that selects from `Review`. NULL when no attempt has a number.
+REVIEW_TOKENS = (sa.select(sa.func.sum(Attempt.tokens)).where(Attempt.review_id == Review.id).correlate(Review)
+                 .scalar_subquery())
 
 
 def plain(text: str) -> str:
@@ -129,8 +134,13 @@ def save_step(session: Session, attempt_id: int, name: str, now: datetime) -> No
     session.merge(Step(attempt_id=attempt_id, name=StepName(name), at=now))
 
 
+def save_tokens(session: Session, attempt_id: int, tokens: int) -> None:
+    session.execute(sa.update(Attempt).where(Attempt.id == attempt_id).values(tokens=tokens))
+
+
 def set_status_pending(session: Session, review_id: int, pending: bool) -> None:
-    session.execute(sa.update(Review).where(Review.id == review_id).values(status_pending=pending))
+    """GitHub took a status of the review. It has replaced the text about a delay."""
+    session.execute(sa.update(Review).where(Review.id == review_id).values(status_pending=pending, late_status=None))
 
 
 @dataclass(frozen=True)
@@ -141,7 +151,7 @@ class Subject:
 
 
 def add_log(session: Session, now: datetime, text: str, problem: bool = False,
-            about: "Attempted | OpenStatus | Subject | None" = None) -> None:
+            about: "Attempted | Subject | None" = None) -> None:
     """`about`: the repository and the pull request that the entry belongs to."""
     session.add(LogEntry(at=now, text=text, problem=problem, repository_id=about and about.repository_id,
                          pull_request_number=about and about.number))
@@ -208,6 +218,16 @@ def save_failed(session: Session, attempted: Attempted, now: datetime, error: st
     add_log(session, now, f"Attempt {attempted.attempt_number} of the review failed: {error}", True, attempted)
 
 
+def save_refused(session: Session, attempted: Attempted, now: datetime, limit: str | None,
+                 resets_at: str | None) -> None:
+    """The model refused the attempt because of a limit. The queue is held in the same transaction in which the review
+    goes back, so nothing can start it in between."""
+    changes.refuse_attempt(session, attempted.review_id, now)
+    limits.save_refusal(session, now, limit, time_of(resets_at))
+    text = f"Attempt {attempted.attempt_number} of the review failed: {changes.LIMIT_USED_UP}"
+    add_log(session, now, text, True, attempted)
+
+
 # The loop
 
 
@@ -224,32 +244,24 @@ def without_sign_of_life(session: Session, now: datetime) -> list[int]:
         Review.heartbeat_at < now - NO_SIGN_OF_LIFE).order_by(Review.id)))
 
 
-def beat(session: Session, now: datetime, active: list[int]) -> None:
-    session.merge(WorkerHeartbeat(id=1, at=now))
+def is_alive(last_sign_of_life: datetime | None, now: datetime) -> bool:
+    """Whether the worker works, as its row `WorkerHeartbeat` says. None: it has never started."""
+    return last_sign_of_life is not None and now - last_sign_of_life < NO_SIGN_OF_LIFE
+
+
+def beat(session: Session, now: datetime, active: list[int], max_parallel: int | None) -> None:
+    """`max_parallel` None: the worker does not know it yet, and the last known number stays."""
+    values = {"at": now} | ({} if max_parallel is None else {"max_parallel": max_parallel})
+    session.execute(insert(WorkerHeartbeat).values(id=1, **values)  # two signs can come at the same time
+                    .on_conflict_do_update(index_elements=[WorkerHeartbeat.id], set_=values))
     session.commit()  # the reviews can be locked for a moment
     session.execute(sa.update(Review).where(Review.id.in_(active), Review.state == ReviewState.RUNNING)
                     .values(heartbeat_at=now))
 
 
 def something_can_start(session: Session, now: datetime) -> bool:
-    return session.scalar(sa.select(sa.exists().where(sa.or_(
-        sa.and_(Review.state == ReviewState.WAITING, sa.or_(Review.not_before.is_(None), Review.not_before <= now)),
-        sa.and_(Review.state == ReviewState.RUNNING, Review.claimed_at.is_(None))))))
-
-
-@dataclass(frozen=True)
-class OpenStatus:
-    """A cancelled review whose commit still has the status `pending`."""
-    review_id: int
-    repository_id: int
-    repository: str
-    number: int
-    head: str
-
-
-def open_statuses(session: Session) -> list[OpenStatus]:
-    return [OpenStatus(*row) for row in session.execute(
-        sa.select(Review.id, Repository.id, Repository.name, PullRequest.number, Review.head_sha)
-        .join(Review.pull_request).join(PullRequest.repository)
-        .where(Review.state == ReviewState.CANCELLED, Review.status_pending, Repository.removed_at.is_(None))
-        .order_by(Review.id))]
+    can_start = sa.and_(Review.state == ReviewState.RUNNING, Review.claimed_at.is_(None))
+    if not limits.hold_of(session, now):
+        can_start |= sa.and_(Review.state == ReviewState.WAITING,
+                             sa.or_(Review.not_before.is_(None), Review.not_before <= now))
+    return session.scalar(sa.select(sa.exists().where(can_start)))

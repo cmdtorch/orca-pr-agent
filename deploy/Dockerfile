@@ -28,6 +28,13 @@ RUN set -eu; \
     echo "${claude_sum}  /usr/local/bin/claude" | sha256sum -c -; \
     chmod 755 /usr/local/bin/claude
 
+FROM node:22-trixie-slim AS web
+WORKDIR /web
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY apps/web ./
+RUN npm run build
+
 FROM python:3.13-slim-trixie
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git openssl \
@@ -44,6 +51,7 @@ COPY apps/api/pyproject.toml apps/api/
 RUN uv sync --locked --no-dev --no-install-workspace
 COPY apps/api apps/api
 COPY auto-review auto-review
+COPY --from=web /web/dist apps/web/dist
 # A new volume takes the owner of this folder.
 RUN uv sync --locked --no-dev && install -d -o app -g app auto-review/data
 

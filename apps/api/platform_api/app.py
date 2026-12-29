@@ -7,6 +7,7 @@ from . import health
 from .access import routes as access
 from .access.control import AccessControl
 from .clock import Clock, utc_now
+from .limits_api import routes as limits_api
 from .queue_api import routes as queue_api
 from .records import routes as records
 from .settings import Settings
@@ -14,6 +15,7 @@ from .settings_api import routes as settings_api
 from .statistics import routes as statistics
 from .triggers import webhook
 from .web import add_error_handlers
+from .web_files import add_web_files
 
 ROUTERS = [
     access.router,
@@ -22,6 +24,7 @@ ROUTERS = [
     settings_api.router,
     records.router,
     statistics.router,
+    limits_api.router,
     health.router,
 ]
 
@@ -34,4 +37,5 @@ def create_app(settings: Settings, engine: sa.Engine, clock: Clock = utc_now) ->
     add_error_handlers(app)
     for router in ROUTERS:
         app.include_router(router)
+    add_web_files(app, settings.web_files)
     return app

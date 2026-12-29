@@ -1,0 +1,7 @@
+/* The title of the rules is the name of the repository. */
+.rules-head h1 { font-family: var(--font-mono); font-size: 24px; letter-spacing: normal; }
+
+/* The place of a value is on the right only on a wide screen: see settings-form.css. */
+@media (max-width: 1100px) {
+  .rules-hint { display: none; }
+}

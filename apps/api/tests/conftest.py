@@ -126,13 +126,15 @@ def required_environment(tmp_path):
 
 
 @pytest.fixture
-def environment(required_environment, engine, redis_url):
-    """The environment variables of a server that uses the PostgreSQL and the Redis of this test run, both empty."""
+def environment(required_environment, engine, redis_url, tmp_path):
+    """The environment variables of a server that uses the PostgreSQL and the Redis of this test run, both empty. It
+    has no web interface, whether `apps/web` was built or not."""
     return required_environment | {
         "POSTGRES_HOST": engine.url.query["host"],
         "POSTGRES_USER": engine.url.username,
         "POSTGRES_DB": engine.url.database,
         "REDIS_URL": redis_url,
+        "WEB_FILES": str(tmp_path / "no-web-files"),
     }
 
 

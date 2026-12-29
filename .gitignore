@@ -5,6 +5,13 @@ auto-review/projects/*
 !auto-review/projects/EXAMPLE.md
 __pycache__/
 .venv/
+apps/web/node_modules/
+apps/web/dist/
+e2e/node_modules/
+test-results/
+playwright-report/
+blob-report/
+playwright/.auth/
 *.pem
 .env
 # Orca writes these

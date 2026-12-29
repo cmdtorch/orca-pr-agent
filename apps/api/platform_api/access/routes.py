@@ -64,6 +64,11 @@ def start_session(body: Credentials, response: Response, session: DbSession, clo
     return SessionAnswer(login=account.login)
 
 
+@router.get("/session")
+def read_session(me: SignedIn) -> SessionAnswer:
+    return SessionAnswer(login=me.login)
+
+
 @router.delete("/session", status_code=204)
 def end_session(response: Response, session: DbSession, me: SignedIn) -> None:
     sign_in.sign_out(session, me)

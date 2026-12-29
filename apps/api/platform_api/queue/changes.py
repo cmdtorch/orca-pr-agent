@@ -13,9 +13,12 @@ import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from ..db.models import Attempt, PullRequest, PullRequestState, Repository, Review, ReviewState
+from .limits import hold_of
 
+FRONT_LOCK = 7_202_604  # an advisory lock of PostgreSQL: two reviews never get the same place at the front
 MAX_ATTEMPTS = 3
 RETRY_PAUSE = timedelta(minutes=5)
+LIMIT_USED_UP = "The limit of the subscription is used up"
 
 NEWER_COMMIT = "A newer commit came"
 PULL_REQUEST_CLOSED = "The pull request was closed"
@@ -62,6 +65,13 @@ class Asked:
     created: bool  # True: a new review (202). False: the pull request was in the queue already (200)
 
 
+@dataclass(frozen=True)
+class _Request:
+    """The request of a team lead. It moves on to the review of a newer commit."""
+    at: datetime
+    login: str | None  # None: it was made before the product saved who asked
+
+
 # Commits and requests
 
 
@@ -93,12 +103,12 @@ def put_in(session: Session, pull_request_id: int, head_sha: str, now: datetime,
         return None
     if review and review.head_sha == head_sha:
         return review
-    requested_at = review.requested_at if review else None
-    if not selected and not requested_at:
+    request = _request_of(review) if review else None
+    if not selected and not request:
         return None
     if review:
         _end(session, review, ReviewState.CANCELLED, now, reason=NEWER_COMMIT)
-    return _add_selected(session, pull_request, now, not_before, requested_at)
+    return _add_selected(session, pull_request, now, not_before, request)
 
 
 def put_in_all(session: Session, repository_id: int, found: Iterable[FoundCommit], now: datetime) -> list[Review]:
@@ -111,9 +121,9 @@ def put_in_all(session: Session, repository_id: int, found: Iterable[FoundCommit
     return [review for review in reviews if review]
 
 
-def request_review(session: Session, pull_request_id: int, now: datetime) -> Asked:
-    """A team lead asks for a review of the last commit. A review that waits already goes to the front, without the rest
-    of its pause and with a fresh count of attempts.
+def request_review(session: Session, pull_request_id: int, now: datetime, *, login: str) -> Asked:
+    """The team lead `login` asks for a review of the last commit. A review that waits already goes to its place among
+    the requests, without the rest of its pause and with a fresh count of attempts.
 
     Raises NotFound, or Refused when the repository is off, the pull request is not open or its review runs.
     """
@@ -128,21 +138,36 @@ def request_review(session: Session, pull_request_id: int, now: datetime) -> Ask
     if review and review.state is ReviewState.RUNNING:
         raise Refused("A review of this pull request is running")
     if review and review.head_sha == pull_request.head_sha:
-        review.requested_at, review.not_before, review.attempt_count = now, None, 0
+        review.requested_at, review.requested_by, review.not_before, review.attempt_count = now, login, None, 0
         session.flush()
         return Asked(review, created=False)
     if review:
         _end(session, review, ReviewState.CANCELLED, now, reason=NEWER_COMMIT)
-    return Asked(_add(session, pull_request, now, requested_at=now), created=review is None)
+    return Asked(_add(session, pull_request, now, request=_Request(now, login)), created=review is None)
 
 
-def repeat_review(session: Session, review_id: int, now: datetime) -> Asked:
+def repeat_review(session: Session, review_id: int, now: datetime, *, login: str) -> Asked:
     """A team lead repeats a finished review: the same as `request_review` for its pull request, with the same errors.
     Raises also NotFound for an unknown review, and Refused when this review waits or runs."""
     review = _lock_review(session, review_id)
     if review.state in (ReviewState.WAITING, ReviewState.RUNNING):
         raise Refused("The review is not finished")
-    return request_review(session, review.pull_request_id, now)
+    return request_review(session, review.pull_request_id, now, login=login)
+
+
+def move_to_front(session: Session, review_id: int, now: datetime, *, login: str) -> Review:
+    """A team lead puts a waiting review before all other waiting ones, without the rest of its pause. It counts as
+    asked for by this team lead from now on, and keeps its count of attempts. Raises NotFound, or Refused when the
+    review does not wait."""
+    review = _lock_review(session, review_id)
+    if review.state is not ReviewState.WAITING:
+        raise Refused("The review does not wait")
+    session.execute(sa.select(sa.func.pg_advisory_xact_lock(FRONT_LOCK)))  # the last lock, so nobody waits in a circle
+    first = session.scalar(sa.select(sa.func.min(Review.requested_at)).where(Review.state == ReviewState.WAITING))
+    review.requested_at = first - timedelta(microseconds=1) if first else now
+    review.requested_by, review.not_before = login, None
+    session.flush()
+    return review
 
 
 # Cancel
@@ -179,12 +204,18 @@ def cancel_waiting(session: Session, pull_request_id: int, now: datetime, *, rea
 
 def start_attempt(session: Session, review_id: int, now: datetime) -> Attempt | None:
     """The task `run_review` takes a review that `dispatch` started. Gives the new attempt, or None when there is
-    nothing to do: another message was first, or the review was cancelled. The attempt counts from now on."""
+    nothing to do: another message was first, or the review was cancelled. The attempt counts from now on.
+
+    A limit can be used up since the `dispatch`, also when the server was off in between: then the review goes back to
+    its place, without an attempt."""
     review = _lock_review(session, review_id)
     if review.state is not ReviewState.RUNNING or review.claimed_at:
         return None
     if review.cancel_requested_at:
         _cancel_running(session, review, now)
+        return None
+    if hold_of(session, now):
+        _wait_again(session, review, now)
         return None
     review.claimed_at = review.heartbeat_at = now
     review.attempt_count += 1
@@ -237,23 +268,22 @@ def fail_attempt(session: Session, review_id: int, now: datetime, *, error: str,
     Raises Refused when the review does not run.
     """
     review = _lock_running(session, review_id)
-    pull_request = review.pull_request
     review.error = error
-    if review.cancel_requested_at:
-        return _cancel_running(session, review, now, error=error)
-    if pull_request.head_sha != review.head_sha:
-        return _cancel_running(session, review, now, reason=NEWER_COMMIT, error=error)
-    if review.attempt_count >= MAX_ATTEMPTS:
+    is_current = not review.cancel_requested_at and review.pull_request.head_sha == review.head_sha
+    if is_current and review.attempt_count >= MAX_ATTEMPTS:
         _end(session, review, ReviewState.FAILED, now, error=error)
-    elif reason := _reason_not_to_wait(pull_request):
-        _end(session, review, ReviewState.CANCELLED, now, reason=reason, error=error)
-    else:
-        _end_attempt(review, now, error)
-        review.state = ReviewState.WAITING
-        review.not_before = now + pause if pause else None
-        review.claimed_at = review.heartbeat_at = review.publishing_at = None
-        session.flush()
-    return review
+        return review
+    return _wait_again(session, review, now, error, pause)
+
+
+def refuse_attempt(session: Session, review_id: int, now: datetime) -> Review:
+    """The model refused the attempt because a limit is used up. The attempt does not count, and the review waits at its
+    earlier place without a pause; `dispatch` holds it. It ends as `cancelled` in the cases of `fail_attempt`. The
+    caller saves the limit in the same transaction. Raises Refused when the review does not run."""
+    review = _lock_running(session, review_id)
+    review.error = LIMIT_USED_UP
+    review.attempt_count -= 1
+    return _wait_again(session, review, now, LIMIT_USED_UP)
 
 
 def finish_cancelled(session: Session, review_id: int, now: datetime, *, reason: str | None = None) -> Review:
@@ -376,20 +406,24 @@ def _reason_not_to_wait(pull_request: PullRequest) -> str | None:
 
 
 def _add(session: Session, pull_request: PullRequest, now: datetime, not_before: datetime | None = None,
-         requested_at: datetime | None = None) -> Review:
+         request: _Request | None = None) -> Review:
     review = Review(pull_request=pull_request, head_sha=pull_request.head_sha, queued_at=now, not_before=not_before,
-                    requested_at=requested_at)
+                    requested_at=request.at if request else None, requested_by=request.login if request else None)
     session.add(review)
     session.flush()
     return review
 
 
 def _add_selected(session: Session, pull_request: PullRequest, now: datetime, not_before: datetime | None,
-                  requested_at: datetime | None) -> Review | None:
+                  request: _Request | None) -> Review | None:
     """A waiting review of the last commit, except when nobody asked for it and the commit is settled."""
-    if not requested_at and _is_settled(session, pull_request):
+    if not request and _is_settled(session, pull_request):
         return None
-    return _add(session, pull_request, now, not_before, requested_at)
+    return _add(session, pull_request, now, not_before, request)
+
+
+def _request_of(review: Review) -> _Request | None:
+    return _Request(review.requested_at, review.requested_by) if review.requested_at else None
 
 
 def _is_settled(session: Session, pull_request: PullRequest) -> bool:
@@ -405,11 +439,30 @@ def _is_settled(session: Session, pull_request: PullRequest) -> bool:
                                or of_commit is tried and of_commit.state is ReviewState.FAILED))
 
 
-def _follow(session: Session, review: Review, now: datetime, requested_at: datetime | None = None) -> None:
+def _follow(session: Session, review: Review, now: datetime, request: _Request | None = None) -> None:
     """After the end of a running review: a waiting review of the commit that came in the meantime, if there is one."""
     pull_request = review.pull_request
     if pull_request.head_sha != review.head_sha and not _reason_not_to_wait(pull_request):
-        _add_selected(session, pull_request, now, review.not_before, requested_at)
+        _add_selected(session, pull_request, now, review.not_before, request)
+
+
+def _wait_again(session: Session, review: Review, now: datetime, error: str | None = None,
+                pause: timedelta | None = None) -> Review:
+    """Puts a running review back to its place in the queue. It ends as cancelled instead when a cancel or a newer
+    commit came, or when nothing would start it again."""
+    if review.cancel_requested_at:
+        return _cancel_running(session, review, now, error=error)
+    if review.pull_request.head_sha != review.head_sha:
+        return _cancel_running(session, review, now, reason=NEWER_COMMIT, error=error)
+    if reason := _reason_not_to_wait(review.pull_request):
+        _end(session, review, ReviewState.CANCELLED, now, reason=reason, error=error)
+        return review
+    _end_attempt(review, now, error)
+    review.state = ReviewState.WAITING
+    review.not_before = now + pause if pause else None
+    review.claimed_at = review.heartbeat_at = review.publishing_at = None
+    session.flush()
+    return review
 
 
 def _cancel_running(session: Session, review: Review, now: datetime, reason: str | None = None,
@@ -419,7 +472,7 @@ def _cancel_running(session: Session, review: Review, now: datetime, reason: str
     if review.cancel_requested_at:
         reason = review.cancel_reason
     _end(session, review, ReviewState.CANCELLED, now, reason=reason, login=review.cancelled_by, error=error)
-    _follow(session, review, now, None if review.cancelled_by else review.requested_at)
+    _follow(session, review, now, None if review.cancelled_by else _request_of(review))
     return review
 
 

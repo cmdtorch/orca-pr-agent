@@ -4,13 +4,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
-from platform_api.db.models import Finding, PullRequest, PullRequestState, Repository, Review, ReviewState
+from platform_api.db.models import Attempt, Finding, PullRequest, PullRequestState, Repository, Review, ReviewState
 from sqlalchemy.orm import Session
 
 STATISTICS = "/api/v1/statistics"
 SHOP, OTHER = "acme/shop", "acme/other"
 HOUR, DAY = 3600, 86400
-NOTHING = {"reviews": 0, "pull_requests": 0, "findings": 0, "ready_percent": None}
+NOTHING = {"reviews": 0, "pull_requests": 0, "findings": 0, "ready_percent": None,
+           "tokens": None, "tokens_per_review": None}
 NO_TIMES = {"first_review_seconds": None, "merge_seconds": None, "review_seconds": None}
 
 
@@ -41,14 +42,17 @@ class Rows:
         self.session.commit()
         return pull
 
-    def review(self, pull, published=at(10), ready=True, findings=(), **values):
-        """A published review. `findings`: (severity, category), and False for one that was not confirmed."""
+    def review(self, pull, published=at(10), ready=True, findings=(), tokens=(), **values):
+        """A published review. `findings`: (severity, category), and False for one that was not confirmed. `tokens`:
+        the number of each attempt."""
         review = Review(**{"pull_request": pull, "head_sha": "a", "state": ReviewState.DONE, "queued_at": at(10),
                            "published_at": published, "ready": ready} | values)
         review.findings = [
             Finding(severity=severity, category=category, confidence=9 if confirmed else 4, confirmed=confirmed,
                     title="Problem", text="Text", file="shop.py", line=1)
             for severity, category, confirmed in ((*item, True)[:3] for item in findings)]
+        review.attempts = [Attempt(number=number, started_at=at(10), tokens=used)
+                           for number, used in enumerate(tokens, 1)]
         self.session.add(review)
         self.session.commit()
         return review
@@ -65,9 +69,11 @@ def read(client, **query):
     return answer.json()
 
 
-def group(name, reviews=0, pull_requests=0, open=0, findings=0, critical=0, ready=0):
+def group(name, reviews=0, pull_requests=0, open=0, findings=0, critical=0, ready=0, tokens=None,
+          per_review=None):
     return {"name": name, "reviews": reviews, "pull_requests": pull_requests, "open_pull_requests": open,
-            "findings": findings, "critical_findings": critical, "ready_reviews": ready}
+            "findings": findings, "critical_findings": critical, "ready_reviews": ready,
+            "tokens": tokens, "tokens_per_review": per_review}
 
 
 # Totals
@@ -84,7 +90,8 @@ def test_the_totals(client, rows):
     rows.review(outside, at(8, "23:59"), findings=[("critical", "bug")])
     rows.review(outside, at(11, "00:00"), findings=[("critical", "bug")])
     assert read(client, days=2)["totals"] == {
-        "reviews": 4, "pull_requests": 3, "findings": 5, "ready_percent": 25}
+        "reviews": 4, "pull_requests": 3, "findings": 5, "ready_percent": 25, "tokens": None,
+        "tokens_per_review": None}
 
 
 def test_the_totals_of_one_repository(client, rows):
@@ -97,7 +104,8 @@ def test_the_totals_of_one_repository(client, rows):
     answer = read(client, days=1, repository=OTHER)
     assert answer == {
         "from": "2026-01-10", "to": "2026-01-10",
-        "totals": {"reviews": 1, "pull_requests": 1, "findings": 1, "ready_percent": 100},
+        "totals": {"reviews": 1, "pull_requests": 1, "findings": 1, "ready_percent": 100, "tokens": None,
+                   "tokens_per_review": None},
         "medians": {"first_review_seconds": 4 * HOUR, "merge_seconds": 8 * HOUR, "review_seconds": 100},
         "days": [{"day": "2026-01-10", "reviews": 1}],
         "severities": [{"name": "critical", "findings": 1}, {"name": "major", "findings": 0},
@@ -226,7 +234,57 @@ def test_the_groups(client, rows):
         group("carl", reviews=2, pull_requests=2, open=1, findings=2, critical=1, ready=1),
         group(None, reviews=1, pull_requests=1, open=1, findings=1),
         group("dora", open=2)]
-    assert answer["totals"] == {"reviews": 5, "pull_requests": 4, "findings": 7, "ready_percent": 40}
+    assert answer["totals"] == {"reviews": 5, "pull_requests": 4, "findings": 7, "ready_percent": 40,
+                                "tokens": None, "tokens_per_review": None}
+
+
+# Tokens
+
+
+def tokens(client, **query):
+    """{repository, or "all": (reviews, tokens, tokens per review)}"""
+    answer = read(client, **query)
+    groups = {group["name"]: group for group in answer["repositories"]} | {"all": answer["totals"]}
+    return {name: (group["reviews"], group["tokens"], group["tokens_per_review"]) for name, group in groups.items()}
+
+
+# @scenario review-tokens :: Tokens of a period
+# @scenario review-tokens :: Tokens by repository
+def test_the_tokens_by_repository_and_of_the_period(client, rows):
+    pull = rows.pull(1)
+    rows.review(pull, at(4, "00:00"), tokens=[40_000, None, 60_000])  # the sum over the attempts
+    rows.review(pull, at(10), tokens=[300_000])
+    rows.review(rows.pull(1, OTHER, author="carl"), at(10), tokens=[200_000])
+    # Not of the period, or not published.
+    rows.review(pull, at(3, "23:59"), tokens=[1_000_000])
+    rows.review(pull, None, state=ReviewState.FAILED, ready=None, finished_at=at(10), tokens=[5_000_000])
+    assert tokens(client, days=7) == {
+        SHOP: (2, 400_000, 200_000), OTHER: (1, 200_000, 200_000), "all": (3, 600_000, 200_000)}
+    assert tokens(client, days=8)["all"] == (4, 1_600_000, 400_000)
+    assert tokens(client, days=7, repository=OTHER) == {OTHER: (1, 200_000, 200_000), "all": (1, 200_000, 200_000)}
+    assert [(author["name"], author["tokens"]) for author in read(client, days=7)["authors"]] == [
+        ("ben", 400_000), ("carl", 200_000)]
+
+
+# @scenario review-tokens :: Only unknown tokens
+# @scenario review-tokens :: Average with unknown tokens
+def test_unknown_tokens(client, rows):
+    """A review without a number counts as a review, and not in the sum or the average. Without any number both are
+    null, and 0 is a number."""
+    rows.review(rows.pull(1), tokens=[100_000])
+    rows.review(rows.pull(2), tokens=[None])
+    rows.review(rows.pull(1, OTHER), tokens=[])
+    rows.review(rows.pull(1, "acme/zero"), tokens=[0])
+    assert tokens(client) == {
+        SHOP: (2, 100_000, 100_000), OTHER: (1, None, None), "acme/zero": (1, 0, 0), "all": (4, 100_000, 50_000)}
+    assert tokens(client, repository=OTHER)["all"] == (1, None, None)
+
+
+def test_big_numbers_of_tokens(client, rows):
+    """More than an integer of the database holds. The average is not rounded."""
+    for number, used in enumerate([2_000_000_000, 2_000_000_001], 1):
+        rows.review(rows.pull(number), tokens=[used])
+    assert tokens(client)[SHOP] == (2, 4_000_000_001, 2_000_000_000.5)
 
 
 def test_open_pull_requests_only_of_repositories_that_are_on(client, rows):

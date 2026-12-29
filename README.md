@@ -4,15 +4,15 @@ Reviews the pull requests of every repository a GitHub App is installed on. Clau
 script `auto-review/prbot.py` writes to GitHub: one review with line comments and suggestions, and a commit status.
 
 GitHub tells the server about new pull requests and commits. A queue starts the reviews, and a timer finds what the
-events missed. Team leads sign in to see the queue, the reviews and the statistics, and to change the settings. There is
-no web page yet: the server offers everything as an [API](#the-api).
+events missed. Team leads sign in to see the queue, the reviews and the statistics, and to change the settings. The
+server gives out the web interface for this, and it offers everything as an [API](#the-api) too.
 
 ## What is here
 
 | Path | What it is |
 |---|---|
 | `apps/api/` | The server: the API, the review worker and the scheduler |
-| `apps/web/` | The place of the web interface, empty now |
+| `apps/web/` | The web interface: the pages for the team leads |
 | `auto-review/prbot.py`, `auto-review/bridge.py` | The reviewer, and its connection to the server |
 | `auto-review/config.json` | Common settings |
 | `auto-review/config.local.example.json` | Template of the settings of one server |
@@ -20,6 +20,7 @@ no web page yet: the server offers everything as an [API](#the-api).
 | `auto-review/projects/EXAMPLE.md` | Template of extra review rules of one project (optional) |
 | `deploy/` | The containers: `Dockerfile`, `compose.yaml` and `.env.example` |
 | `tests/`, `apps/api/tests/` | Tests of the reviewer and of the server |
+| `e2e/` | Tests of the whole product in a browser |
 
 Not in git: `deploy/.env`, `auto-review/config.local.json`, `auto-review/projects/<owner>__<name>.md` and the App's
 private key.
@@ -183,6 +184,9 @@ api "$URL/api/v1/queue"
 # Ask for a review of a pull request
 api "$URL/api/v1/reviews" -d '{"repository": "owner/name", "number": 7}'
 
+# Put a waiting review before all others
+api -X POST "$URL/api/v1/reviews/<id>/move-to-front"
+
 # Cancel a review, or repeat a finished one
 api -X POST "$URL/api/v1/reviews/<id>/cancel"
 api -X POST "$URL/api/v1/reviews/<id>/repeat"
@@ -258,6 +262,79 @@ uv run pytest                                # all tests
 
 One test in `apps/api/tests/test_installation.py` builds and starts the real containers, under a name of its own. It is
 skipped where Docker is not installed. Run it before the first installation.
+
+The tests of the web interface need Node.js 22 with npm. `apps/web/README.md` describes them.
+
+```
+npm --prefix apps/web ci                            # once, and after a change of the packages
+npm --prefix apps/web test -- src/app/shell.test.tsx  # one file, with a path relative to apps/web
+npm --prefix apps/web run check                     # types, linter and build
+```
+
+The tests in `e2e/` open the real pages in Chromium. They build the web interface and start the product on port 8917, as
+in [Development without Docker](#development-without-docker), with stubs of GitHub and the model.
+
+**They delete all data of the product in the database of `DEV_DATABASE_URL`.** Stop your own development server first,
+because it uses the same database. An empty value (`DEV_DATABASE_URL= npx playwright test`) takes an embedded database.
+
+```
+npm --prefix apps/web ci          # once, and after a change of the packages
+cd e2e
+npm ci                            # once, and after a change of the packages
+npx playwright install chromium   # once
+npx playwright test session management queue  # all tests
+npx playwright test queue         # one file
+npx playwright show-trace <file>  # what happened in a failed test, from test-results/
+```
+
+`screens.spec.ts` is not a test of behaviour. `npx playwright test screens` saves an image of each screen into the folder
+`build-web-interface-screens` of the system's temporary folder, to compare with the approved ones.
+
+### CI
+
+GitHub runs all tests after each push, also the one that starts the real containers: `.github/workflows/ci.yml`. Its jobs
+run at the same time: the Python tests in four parts, the web interface, the containers and the browser tests.
+
+- A new push to the same branch stops the older run, but not on `main`.
+- A new test file needs no change of the workflow.
+- `screens.spec.ts` does not run there, because only a person can compare its images.
+- When a browser test fails, the run keeps its output and images for 7 days in `browser-tests`. For a trace, run the test
+  on your own machine.
+
+## Development without Docker
+
+This starts the API, the worker and the scheduler with [uv](https://docs.astral.sh/uv/). It is for development and
+browser tests, not for a server.
+
+```
+uv run python apps/api/dev.py
+```
+
+Check it at http://127.0.0.1:8000/health. The answer 200 comes after some seconds. Ctrl+C or the signal TERM stops
+everything. `--port` changes the port.
+
+GitHub and the model are stubs. So no review reaches GitHub, and no model is asked. Redis is embedded.
+
+`DEV_DATABASE_URL` is the address of a PostgreSQL database. Put it into the environment or into the file
+`apps/api/.env`, which is not in git:
+
+```
+DEV_DATABASE_URL=postgresql://platform:<password>@db.example.com:5432/platform_dev
+```
+
+The port must be 5432. Write special characters of the password in their encoded form, for example `%40` for `@`. Use a
+database that no other application uses. Without an address an embedded database starts, and its data is gone at the
+end. An empty value in the environment (`DEV_DATABASE_URL= uv run ...`) does the same when the file exists.
+
+- `--account <login>` creates an account with the password from the environment variable `DEV_PASSWORD`. An account that
+  exists stays as it is.
+- `--empty` first deletes all data of the product in this database. It refuses a database that holds other tables.
+- `--reviewer-folder <path>` is the folder of the stub. The files in it say what GitHub and the model answer, see
+  `apps/api/tests/worker_support.py`.
+
+The API also gives out the web interface, after `npm --prefix apps/web ci` and `npm --prefix apps/web run build`.
+`docker compose` needs neither: the image builds it. `apps/web/README.md` describes the development server, which shows
+a change of the pages at once.
 
 ## The prototype, and the way back to it
 

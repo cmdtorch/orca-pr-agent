@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from ..queue import changes
+from ..queue import changes, limits
 from . import records
 from .bridge import Message, Process
 from .records import Attempted
@@ -57,6 +57,10 @@ class Run:
                 await db(records.add_log, now, worker.clean(message["text"]), message["problem"], attempted)
             case "step":
                 await db(records.save_step, attempted.attempt_id, message["name"], now)
+            case "limits":
+                await db(limits.save_report, now, message)
+            case "tokens":
+                await db(records.save_tokens, attempted.attempt_id, message["tokens"])
             case "pull_request":
                 if await db(records.save_pull_request, attempted, message["pull_request"], now):
                     self._stop_for_newer_commit(process)
@@ -80,6 +84,8 @@ class Run:
         now = worker.clock()
         if final.get("outcome") == "published":
             await worker.db(records.save_published, attempted.review_id, final, now)
+        elif final.get("code") == "limit":  # also after a cancel or a newer commit: the queue must know it
+            await worker.db(records.save_refused, attempted, now, final["limit"], final["resets_at"])
         elif self.newer_commit:
             await worker.db(records.save_cancelled, attempted, now, changes.NEWER_COMMIT)
         elif final["event"] == "result":

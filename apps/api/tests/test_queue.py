@@ -282,12 +282,24 @@ def test_commit_with_three_failures_is_not_put_in_again(queue):
 
 def test_request_stays_with_the_pull_request_when_a_commit_comes(queue):
     draft = queue.pull_request(draft=True)
-    asked = queue.do(changes.request_review, draft.id).review
+    asked = queue.do(changes.request_review, draft.id, login="anna").review
     requested_at = asked.requested_at
     queue.clock.advance(minutes=1)
     newer = queue.commit(draft, "b", selected=False)
     assert queue.rows(draft) == [("a", CANCELLED), ("b", WAITING)]
-    assert newer.requested_at == requested_at
+    assert (newer.requested_at, newer.requested_by) == (requested_at, "anna")
+
+
+def test_request_stays_with_the_pull_request_when_a_commit_comes_during_the_review(queue):
+    review = queue.do(changes.request_review, queue.pull_request().id, login="anna").review
+    requested_at = review.requested_at
+    queue.start(review)
+    queue.clock.advance(minutes=1)
+    queue.commit(review.pull_request, "b")
+    queue.fail(review)
+    earlier, newer = queue.reviews(review.pull_request)
+    assert (earlier.state, newer.state, newer.head_sha) == (CANCELLED, WAITING, "b")
+    assert (newer.requested_at, newer.requested_by) == (requested_at, "anna")
 
 
 def test_commit_of_a_skipped_pull_request_is_not_put_in(queue):
@@ -366,7 +378,7 @@ def test_requested_review_starts_before_the_others(queue):
     queue.waiting(1)
     queue.waiting(2)
     queue.clock.advance(minutes=1)
-    asked = queue.do(changes.request_review, queue.pull_request(3).id)
+    asked = queue.do(changes.request_review, queue.pull_request(3).id, login="anna")
     assert asked.created
     assert order(queue) == [3, 1, 2]
 
@@ -374,9 +386,9 @@ def test_requested_review_starts_before_the_others(queue):
 # @scenario review-queue :: Two requests
 def test_requested_reviews_start_in_the_order_of_the_requests(queue):
     nine, four = queue.pull_request(9), queue.waiting(4).pull_request
-    queue.do(changes.request_review, nine.id)
+    queue.do(changes.request_review, nine.id, login="anna")
     queue.clock.advance(seconds=1)
-    queue.do(changes.request_review, four.id)
+    queue.do(changes.request_review, four.id, login="anna")
     assert order(queue) == [9, 4]
 
 
@@ -387,7 +399,7 @@ def test_request_ends_the_pause(queue, pause):
     attempts = len(review.attempts)
     assert queue.dispatch() == []
 
-    asked = queue.do(changes.request_review, review.pull_request_id)
+    asked = queue.do(changes.request_review, review.pull_request_id, login="anna")
 
     assert (asked.review.id, asked.created) == (review.id, False)
     assert (review.attempt_count, len(review.attempts)) == (0, attempts)
@@ -676,38 +688,38 @@ def test_request_errors(queue):
                             (removed.id, NotFound, "The repository does not exist"),
                             (999, NotFound, "The pull request does not exist")]:
         with pytest.raises(error, match=f"^{text}$"):
-            queue.do(changes.request_review, id)
+            queue.do(changes.request_review, id, login="anna")
     assert queue.session.scalar(sa.select(sa.func.count()).select_from(Review)) == 1
 
 
 def test_request_reviews_a_cancelled_commit_again(queue):
     review = queue.waiting()
     queue.do(changes.cancel, review.id, login="anna")
-    asked = queue.do(changes.request_review, review.pull_request_id)
+    asked = queue.do(changes.request_review, review.pull_request_id, login="anna")
     assert (asked.created, asked.review.head_sha, asked.review.attempt_count) == (True, "a", 0)
     assert asked.review.requested_at == queue.clock()
 
 
 def test_two_requests_at_the_same_time_lead_to_one_review(queue, engine, clock):
     pull_request = queue.pull_request()
-    first, second = together(engine, lambda s: changes.request_review(s, pull_request.id, clock()),
-                             lambda s: changes.request_review(s, pull_request.id, clock()))
+    first, second = together(engine, lambda s: changes.request_review(s, pull_request.id, clock(), login="anna"),
+                             lambda s: changes.request_review(s, pull_request.id, clock(), login="anna"))
     assert (first.created, second.created) == (True, False)
     assert first.review.id == second.review.id
 
 
 def test_repeat_of_a_failed_review(queue):
     review = queue.fail(queue.running(), times=3)
-    asked = queue.do(changes.repeat_review, review.id)
+    asked = queue.do(changes.repeat_review, review.id, login="anna")
     assert (asked.created, asked.review.state, asked.review.attempt_count) == (True, WAITING, 0)
     assert (review.state, len(review.attempts)) == (FAILED, 3)
 
-    again = queue.do(changes.repeat_review, review.id)
+    again = queue.do(changes.repeat_review, review.id, login="anna")
     assert (again.created, again.review.id) == (False, asked.review.id)
     with pytest.raises(Refused, match="^The review is not finished$"):
-        queue.do(changes.repeat_review, asked.review.id)
+        queue.do(changes.repeat_review, asked.review.id, login="anna")
     with pytest.raises(NotFound):
-        queue.do(changes.repeat_review, 999)
+        queue.do(changes.repeat_review, 999, login="anna")
 
 
 def test_new_review_of_the_commit_takes_over_the_pending_status(queue):
@@ -715,7 +727,7 @@ def test_new_review_of_the_commit_takes_over_the_pending_status(queue):
     review.status_pending = True
     queue.fail(review)
     queue.do(changes.cancel, review.id, login="anna")
-    asked = queue.do(changes.request_review, review.pull_request_id)
+    asked = queue.do(changes.request_review, review.pull_request_id, login="anna")
     assert (review.status_pending, asked.review.status_pending) == (True, False)
     queue.dispatch()
     assert (review.status_pending, asked.review.status_pending) == (False, True)

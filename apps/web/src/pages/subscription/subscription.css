@@ -1,0 +1,2 @@
+.subscription-used { display: flex; align-items: baseline; gap: 8px; }
+.subscription-used > .value { font-size: 44px; line-height: 48px; }

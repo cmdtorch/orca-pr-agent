@@ -9,7 +9,7 @@ from redis.asyncio import Redis
 from sqlalchemy.orm import Session
 
 from .db.models import WorkerHeartbeat
-from .worker.records import NO_SIGN_OF_LIFE
+from .worker.records import is_alive
 
 LONGEST_CHECK = 3  # seconds for each of the two servers. They are asked at the same time
 router = APIRouter()
@@ -51,7 +51,7 @@ async def _check_database(request: Request) -> tuple[bool, bool]:
             at = await anyio.to_thread.run_sync(last_sign_of_life, abandon_on_cancel=True)
     except Exception:
         return False, False
-    return True, at is not None and state.clock() - at < NO_SIGN_OF_LIFE
+    return True, is_alive(at, state.clock())
 
 
 async def _check_queue(request: Request) -> bool:

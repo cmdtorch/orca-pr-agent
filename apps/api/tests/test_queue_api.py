@@ -8,9 +8,12 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 from github_events import github  # noqa: F401
-from platform_api.db.models import LogEntry, Repository, Review, ReviewState
+from platform_api.db.models import LogEntry, Repository, Review, ReviewState, Step, StepName
 from platform_api.queue import changes
+from platform_api.queue.changes import Refused
+from platform_api.queue.dispatch import dispatch
 from platform_api.worker.worker import Pace
+from test_queue import order, together
 from worker_support import (  # noqa: F401
     alive,
     failure,
@@ -56,6 +59,10 @@ def cancel(client, review_id):
 
 def repeat(client, review_id):
     return client.post(f"{REVIEWS}/{review_id}/repeat")
+
+
+def move(client, review_id):
+    return client.post(f"{REVIEWS}/{review_id}/move-to-front")
 
 
 def result(answer):
@@ -108,11 +115,72 @@ def test_the_queue_with_entries(client, queue, clock):  # noqa: F811
     answer = client.get(QUEUE)
     assert result(answer) == (200, [
         {"id": running.id, "repository": SHOP, "number": 1, "title": "Change 1", "state": "running", "attempts": 1,
-         "queued_at": "2026-01-10T12:00:00Z", "error": None, "cancelled_by": None},
+         "queued_at": "2026-01-10T12:00:00Z", "requested_by": None, "not_before": None,
+         "started_at": "2026-01-10T12:00:00Z", "steps": [], "finished_at": None, "error": None, "cancelled_by": None},
         {"id": waiting.id, "repository": OTHER, "number": 2, "title": "Change 2", "state": "waiting", "attempts": 0,
-         "queued_at": "2026-01-10T12:01:00Z", "error": None, "cancelled_by": None},
+         "queued_at": "2026-01-10T12:01:00Z", "requested_by": None, "not_before": None, "started_at": None,
+         "steps": [], "finished_at": None, "error": None, "cancelled_by": None},
         {"id": failed.id, "repository": "acme/tools", "number": 3, "title": "Change 3", "state": "failed",
-         "attempts": 3, "queued_at": "2026-01-09T12:00:00Z", "error": "error 3", "cancelled_by": None}])
+         "attempts": 3, "queued_at": "2026-01-09T12:00:00Z", "requested_by": None, "not_before": None,
+         "started_at": None, "steps": [], "finished_at": "2026-01-09T12:10:00Z", "error": "error 3",
+         "cancelled_by": None}])
+
+
+def entries(client):
+    """The queue as {id: entry}."""
+    return {entry["id"]: entry for entry in client.get(QUEUE).json()}
+
+
+def test_the_steps_of_a_running_review(client, queue, clock, session):  # noqa: F811
+    review = queue.waiting()
+    clock.advance(minutes=1)
+    queue.start(review)
+    clock.advance(minutes=1)
+    # Two steps of the same time, saved in the wrong order.
+    session.add_all([Step(attempt_id=review.attempts[0].id, name=name, at=clock())
+                     for name in (StepName.REVIEWER_ASKED, StepName.CODE_READY)])
+    session.commit()
+    entry = entries(client)[review.id]
+    assert (entry["attempts"], entry["queued_at"], entry["started_at"]) == (
+        1, "2026-01-10T12:00:00Z", "2026-01-10T12:01:00Z")
+    assert entry["steps"] == [{"name": "code ready", "at": "2026-01-10T12:02:00Z"},
+                              {"name": "reviewer asked", "at": "2026-01-10T12:02:00Z"}]
+
+    queue.fail(review)
+    entry = entries(client)[review.id]
+    assert (entry["state"], entry["started_at"], entry["steps"], entry["finished_at"]) == ("waiting", None, [], None)
+
+    clock.advance(minutes=5)
+    queue.dispatch()  # the worker has not started the second attempt yet
+    entry = entries(client)[review.id]
+    assert (entry["state"], entry["attempts"], entry["started_at"], entry["steps"]) == ("running", 1, None, [])
+
+    clock.advance(seconds=1)
+    queue.do(changes.start_attempt, review.id)
+    entry = entries(client)[review.id]
+    assert (entry["attempts"], entry["started_at"], entry["steps"]) == (2, "2026-01-10T12:07:01Z", [])
+
+
+def test_the_facts_about_waiting_reviews(client, queue, clock):  # noqa: F811
+    paused = queue.fail(queue.running(1, "acme/tools"))
+    quiet = queue.waiting(2, OTHER, quiet=3)
+    asked = queue.do(changes.request_review, queue.pull_request(3).id, login="boris").review
+    free = queue.waiting(4)
+    found = client.get(QUEUE).json()
+    assert [(entry["id"], entry["attempts"], entry["not_before"], entry["requested_by"], entry["error"])
+            for entry in found] == [
+        (asked.id, 0, None, "boris", None),
+        (paused.id, 1, "2026-01-10T12:05:00Z", None, "error 1"),  # it keeps its place in the pause
+        (quiet.id, 0, "2026-01-10T12:03:00Z", None, None),
+        (free.id, 0, None, None, None)]
+
+
+def test_the_queue_has_exact_types(client):
+    schemas = client.get("/api/v1/openapi.json").json()["components"]["schemas"]
+    entry = schemas["QueueEntry"]
+    assert sorted(entry["required"]) == sorted(entry["properties"])
+    assert entry["properties"]["steps"]["items"] == {"$ref": "#/components/schemas/StepAnswer"}
+    assert schemas["StepAnswer"]["properties"]["name"] == {"$ref": "#/components/schemas/StepName"}
 
 
 def test_the_order_of_the_queue(client, queue, clock):  # noqa: F811
@@ -122,9 +190,9 @@ def test_the_order_of_the_queue(client, queue, clock):  # noqa: F811
     clock.advance(minutes=1)
     third = queue.waiting(5)
     clock.advance(minutes=1)
-    asked = [queue.do(changes.request_review, queue.pull_request(7).id).review]
+    asked = [queue.do(changes.request_review, queue.pull_request(7).id, login="anna").review]
     clock.advance(minutes=1)
-    asked.append(queue.do(changes.request_review, queue.pull_request(6).id).review)
+    asked.append(queue.do(changes.request_review, queue.pull_request(6).id, login="anna").review)
     assert listed(client) == [(review.id, "waiting") for review in [*asked, first, second, third]] + [
         (later.id, "failed"), (earlier.id, "failed")]
 
@@ -474,7 +542,141 @@ def test_repeat_has_the_conditions_of_a_request(client, queue, reviewer, session
     assert result(repeat(client, old.id)) == error(404, "The repository does not exist")
 
 
+# A team lead moves a review to the front
+
+
+# @scenario review-pages :: Move a review to the front
+def test_move_a_review_to_the_front(client, sign_in, queue, clock, session, log):  # noqa: F811
+    boris = sign_in("boris")
+    third = queue.fail(queue.running(3))
+    clock.advance(seconds=1)
+    second = queue.waiting(2, OTHER)
+    first = queue.do(changes.request_review, queue.pull_request(1).id, login="anna").review
+    third.queued_at += timedelta(hours=1)  # so that it is the last one
+    session.commit()
+    assert listed(client) == [(first.id, "waiting"), (second.id, "waiting"), (third.id, "waiting")]
+    assert third.not_before > clock()
+    clock.advance(minutes=1)
+    answer = move(boris, third.id)
+    assert answer.status_code == 200, answer.text
+    assert listed(client) == [(third.id, "waiting"), (first.id, "waiting"), (second.id, "waiting")]
+    place_1 = client.get(QUEUE).json()[0]
+    assert answer.json() == place_1
+    assert (place_1["requested_by"], place_1["attempts"], place_1["not_before"], place_1["error"]) == (
+        "boris", 1, None, "error 1")
+    assert entries(client)[first.id]["requested_by"] == "anna"
+    assert log() == [("boris", "The review was moved to the front", SHOP, 3)]
+    assert queue.dispatch(1) == [third.id]
+
+
+# @scenario review-queue :: Moved review goes before requests
+def test_a_moved_review_goes_before_requests(client, queue, reviewer, clock):  # noqa: F811
+    review = queue.waiting(7)
+    for number in (9, 4):
+        reviewer.pull(number)
+        clock.advance(minutes=1)
+        assert ask(client, number).status_code == 202
+    clock.advance(minutes=1)
+    assert move(client, review.id).status_code == 200
+    assert order(queue) == [7, 9, 4]
+
+
+def test_a_later_request_goes_after_a_moved_review(client, queue, reviewer, clock):  # noqa: F811
+    queue.waiting(1)
+    review = queue.waiting(7)
+    assert move(client, review.id).status_code == 200  # nobody asked for a review before
+    clock.advance(minutes=1)
+    reviewer.pull(9)
+    assert ask(client, 9).status_code == 202
+    assert order(queue) == [7, 9, 1]
+
+
+def test_a_moved_review_starts_at_once(client, queue, reviewer, start_worker):  # noqa: F811
+    review = queue.waiting(1, quiet=30)
+    worker = start_worker(pace=Pace(tick=60, beat=0.1, watch=0.05, kill_after=0.5, database_pause=0.05))
+    worker.tick()
+    assert listed(client) == [(review.id, "waiting")]
+    assert move(client, review.id).status_code == 200
+    until(lambda: review.state is DONE, review)  # the next pass of the loop comes only after a minute
+    assert reviewer.reviews == ["a"]
+
+
+# @scenario review-pages :: Move a review that started
+def test_move_a_review_that_started(client, queue, reviewer, start_worker, session, log):  # noqa: F811
+    reviewer.hold("asked")
+    review = queue.waiting()
+    start_worker()
+    reviewer.wait_for("asked")
+    assert result(move(client, review.id)) == error(409, "The review does not wait")
+    assert listed(client) == [(review.id, "running")]
+    reviewer.release("asked")
+    until(lambda: review.state is not RUNNING, review)
+    assert (review.state, review.requested_by, reviewer.reviews, log()) == (DONE, None, ["a"], [])
+
+
+@pytest.mark.parametrize("state", [DONE, FAILED, CANCELLED])
+def test_move_a_finished_review(client, queue, session, log, state):  # noqa: F811
+    review = in_state(queue, state)
+    assert result(move(client, review.id)) == error(409, "The review does not wait")
+    session.expire_all()
+    assert (review.state, review.requested_at, review.requested_by, log()) == (state, None, None, [])
+
+
+# @scenario review-pages :: Move an unknown review
+def test_move_an_unknown_review(client, queue, log):  # noqa: F811
+    review = queue.waiting()
+    for review_id in (99, 0, 2 ** 31):
+        assert result(move(client, review_id)) == error(404, "The review does not exist")
+    assert (listed(client), log()) == ([(review.id, "waiting")], [])
+
+
+def test_move_without_a_session(browser, client, queue):  # noqa: F811
+    first, second = queue.waiting(1), queue.waiting(2)
+    assert result(move(browser(), second.id)) == error(401, "Sign in first")
+    assert listed(client) == [(first.id, "waiting"), (second.id, "waiting")]
+
+
+# Who asked for a review
+
+
+def test_the_request_keeps_the_login(client, sign_in, queue, reviewer):  # noqa: F811
+    boris = sign_in("boris")
+    failed = in_state(queue, FAILED)
+    entry = repeat(boris, failed.id).json()
+    assert (entry["state"], entry["requested_by"]) == ("waiting", "boris")
+    assert ask(client).json()["requested_by"] == "anna"  # the last request counts
+    assert entries(client)[entry["id"]]["requested_by"] == "anna"
+    assert entries(client)[failed.id]["requested_by"] is None
+    reviewer.pull(2, OTHER)
+    queue.pull_request(9, OTHER)
+    assert ask(boris, 2, OTHER).json()["requested_by"] == "boris"
+
+
 # Two team leads at the same time
+
+
+@pytest.mark.parametrize("requested", [True, False])
+def test_two_moves_at_the_same_time(client, queue, engine, clock, requested):  # noqa: F811
+    other = queue.waiting(1)
+    if requested:
+        queue.do(changes.request_review, other.pull_request_id, login="boris")
+    second, third = queue.waiting(2), queue.waiting(3, OTHER)
+    clock.advance(minutes=1)
+    ids = second.id, third.id
+    moved = together(engine, lambda s: changes.move_to_front(s, ids[0], clock(), login="anna"),
+                     lambda s: changes.move_to_front(s, ids[1], clock(), login="boris"))
+    assert [review.requested_by for review in moved] == ["anna", "boris"]
+    assert moved[1].requested_at < moved[0].requested_at  # the place does not hang on the time of arrival
+    assert [id for id, _ in listed(client)] == [third.id, second.id, other.id]
+
+
+def test_move_while_the_review_starts(client, queue, engine, clock):  # noqa: F811
+    review = queue.waiting()
+    id = review.id
+    started, refused = together(engine, lambda s: dispatch(s, clock(), 1),
+                                lambda s: changes.move_to_front(s, id, clock(), login="anna"))
+    assert (started, type(refused), str(refused)) == ([id], Refused, "The review does not wait")
+    assert listed(client) == [(id, "running")]
 
 
 def both(clients, action, review):

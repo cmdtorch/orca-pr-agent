@@ -158,7 +158,7 @@ def test_a_requested_review_after_a_merge_of_the_base_branch(queue, reviewer, st
     finished(first)
     reviewer.pull(1, head="b", unchanged=True)
     assert queue.commit(first.pull_request, "b", selected=False) is None
-    second = queue.do(changes.request_review, first.pull_request_id).review
+    second = queue.do(changes.request_review, first.pull_request_id, login="anna").review
     finished(second)
     assert (second.state, second.note, second.url) == (DONE, None, "https://github.com/acme/shop/pull/1#r2")
     assert reviewer.reviews == ["a", "b"]
@@ -193,7 +193,7 @@ def test_a_pull_request_became_a_draft(queue, reviewer, start_worker):
 # @scenario review-queue :: Requested pull request was closed
 def test_a_requested_pull_request_was_closed(queue, reviewer, start_worker):
     pull_request = queue.pull_request()
-    review = queue.do(changes.request_review, pull_request.id).review
+    review = queue.do(changes.request_review, pull_request.id, login="anna").review
     reviewer.pull(1, state="CLOSED", closed_at="2026-01-10T11:00:00Z")
     start_worker()
     finished(review)
@@ -204,7 +204,7 @@ def test_a_requested_pull_request_was_closed(queue, reviewer, start_worker):
 
 # @scenario review-queue :: Requested review keeps running
 def test_a_skip_rule_does_not_stop_a_requested_review(queue, reviewer, start_worker):
-    review = queue.do(changes.request_review, queue.pull_request().id).review
+    review = queue.do(changes.request_review, queue.pull_request().id, login="anna").review
     reviewer.pull(1, skipped=True)  # the label `no-review`
     start_worker()
     finished(review)
@@ -317,7 +317,7 @@ def test_a_final_status_stays(queue, reviewer, start_worker):
     worker = start_worker()
     finished(first)
     reviewer.pull(1, failures=[failure("GitHub did not answer", at="start")])  # before the status `pending`
-    second = queue.do(changes.repeat_review, first.id).review
+    second = queue.do(changes.repeat_review, first.id, login="anna").review
     failed_attempt(second)
     queue.do(changes.cancel, second.id, login="anna")
     worker.tick()

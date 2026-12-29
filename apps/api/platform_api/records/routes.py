@@ -1,4 +1,5 @@
-"""The routes that only read: one review, the list of reviews, the open pull requests and the log.
+"""The routes that only read: one review, the list of reviews, the choices of its filters, the open pull requests and
+the log.
 
 A period is `from` and `to`: days in UTC, for example `2026-01-10`, both included and both optional. A filter by a name
 that does not exist finds nothing.
@@ -24,18 +25,17 @@ from ..db.models import (
     Repository,
     Review,
     ReviewState,
-    StepName,
 )
-from ..queue_api.routes import BIGGEST_NUMBER, ReviewId
+from ..queue_api.routes import BIGGEST_NUMBER, ReviewId, StepAnswer, steps_of
 from ..triggers import repositories
 from ..web import ApiError, ClockOfServer, DbSession, SettingsOfServer, no_answer
 from ..worker.bridge import Bridge, BridgeError
+from ..worker.records import REVIEW_TOKENS
 
 router = APIRouter(prefix="/api/v1")
 
 REVIEWS_ON_PAGE = 50
 ENTRIES_ON_PAGE = 100
-STEPS = list(StepName)
 
 type Verdict = Literal["ready", "not ready"]
 type OpenState = Literal["draft", "no review yet", "ready", "not ready"]
@@ -93,12 +93,7 @@ class FromRow(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class StepAnswer(FromRow):
-    name: StepName
-    at: datetime
-
-
-class AttemptAnswer(FromRow):
+class AttemptAnswer(BaseModel):
     number: int  # over the whole review: a request of a team lead does not start it again
     started_at: datetime  # the step `started`
     finished_at: datetime | None
@@ -138,6 +133,7 @@ class ReviewAnswer(BaseModel):
     note: str | None  # why a review that is done published nothing
     cancelled_by: str | None  # the login of a team lead; in a running review: the worker is stopping it
     cancel_reason: str | None  # of a cancel by the system
+    tokens: int | None  # of all attempts, with the cache; null: not known, which is not 0
     findings: list[FindingAnswer]
     attempts: list[AttemptAnswer]
 
@@ -153,6 +149,7 @@ class ReviewEntry(BaseModel):
     verdict: Verdict | None
     risk: str | None
     findings: int  # the ones that were not confirmed included
+    tokens: int | None  # as in the full answer
     url: str  # the review on GitHub, or the pull request when nothing was published
 
 
@@ -187,13 +184,13 @@ def read_review(review_id: ReviewId, session: DbSession) -> ReviewAnswer:
         selectinload(Review.attempts).selectinload(Attempt.steps), selectinload(Review.findings)])
     if not review:
         raise ApiError(404, "The review does not exist")
-    attempts = [AttemptAnswer.model_validate(attempt) for attempt in review.attempts]
-    for attempt in attempts:
-        attempt.steps.sort(key=lambda step: STEPS.index(step.name))  # two steps can have the same time
+    attempts = [AttemptAnswer(number=attempt.number, started_at=attempt.started_at, finished_at=attempt.finished_at,
+                              error=attempt.error, steps=steps_of(attempt)) for attempt in review.attempts]
     return ReviewAnswer(
         **_about(review), commit=review.head_sha, finished_at=review.finished_at, published_at=review.published_at,
         summary=review.summary, model=review.model, duration_seconds=review.duration_seconds, error=review.error,
         note=review.note, cancelled_by=review.cancelled_by, cancel_reason=review.cancel_reason,
+        tokens=session.scalar(sa.select(REVIEW_TOKENS).where(Review.id == review_id)),
         findings=[FindingAnswer.model_validate(finding) for finding in review.findings], attempts=attempts)
 
 
@@ -213,19 +210,36 @@ def list_reviews(session: DbSession, period: InPeriod, repository: Name = None, 
         return query.join(Review.pull_request).join(PullRequest.repository).where(*conditions)
 
     total = session.scalar(matching(sa.select(sa.func.count(Review.id))))
-    reviews = session.scalars(_on_page(
-        matching(sa.select(Review))
+    rows = session.execute(_on_page(
+        matching(sa.select(Review, REVIEW_TOKENS))
         .options(contains_eager(Review.pull_request).contains_eager(PullRequest.repository))
         .order_by(Review.queued_at.desc(), Review.id.desc()), page, REVIEWS_ON_PAGE)).all()
-    findings = _count_findings(session, [review.id for review in reviews])
+    findings = _count_findings(session, [review.id for review, _ in rows])
     return ReviewPage(total=total, reviews=[
-        ReviewEntry(**_about(review), findings=findings.get(review.id, 0)) for review in reviews])
+        ReviewEntry(**_about(review), findings=findings.get(review.id, 0), tokens=tokens)
+        for review, tokens in rows])
 
 
 def _count_findings(session: DbSession, review_ids: Sequence[int]) -> dict[int, int]:
     return {id: count for id, count in session.execute(
         sa.select(Finding.review_id, sa.func.count()).where(Finding.review_id.in_(review_ids))
         .group_by(Finding.review_id))}
+
+
+class ChoicesAnswer(BaseModel):
+    """In the order of the alphabet."""
+    repositories: list[str]  # also the ones that are off or without the App
+    authors: list[str]  # of all pull requests
+
+
+@router.get("/choices")
+def list_choices(session: DbSession) -> ChoicesAnswer:
+    """What the filters by repository and author offer: every one that the product knows."""
+    def names(column: InstrumentedAttribute) -> list[str]:
+        return list(session.scalars(sa.select(column).where(column.is_not(None)).group_by(column)
+                                    .order_by(sa.func.lower(column), column)))
+
+    return ChoicesAnswer(repositories=names(Repository.name), authors=names(PullRequest.author))
 
 
 # Open pull requests

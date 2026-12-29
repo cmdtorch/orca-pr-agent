@@ -4,6 +4,11 @@
 !uv.lock
 !apps/api/pyproject.toml
 !apps/api/platform_api
+!apps/web/package.json
+!apps/web/package-lock.json
+!apps/web/vite.config.ts
+!apps/web/index.html
+!apps/web/src
 !auto-review/*.py
 !auto-review/*.md
 !auto-review/config.json

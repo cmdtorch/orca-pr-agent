@@ -7,11 +7,11 @@ from typing import Annotated
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel
-from sqlalchemy.orm import contains_eager
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import contains_eager, joinedload
 
 from ..clock import Clock
-from ..db.models import LogEntry, PullRequest, Review, ReviewState
+from ..db.models import Attempt, LogEntry, PullRequest, Review, ReviewState, StepName
 from ..queue import changes
 from ..queue.changes import Asked, NotFound, Refused
 from ..settings import Settings
@@ -24,6 +24,7 @@ from ..worker.broker import wake_worker
 router = APIRouter(prefix="/api/v1")
 
 FAILED_FOR = timedelta(days=7)  # how long the queue shows a failed review
+STEPS = list(StepName)
 BIGGEST_NUMBER = 2 ** 31 - 1  # of a column `integer`: PostgreSQL refuses to compare a bigger one
 
 
@@ -41,6 +42,13 @@ class WantedReview(BaseModel):
     number: int  # of the pull request
 
 
+class StepAnswer(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: StepName
+    at: datetime
+
+
 class QueueEntry(BaseModel):
     id: int  # of the review
     repository: str
@@ -48,17 +56,36 @@ class QueueEntry(BaseModel):
     title: str
     state: ReviewState
     attempts: int  # since the last request of a team lead
-    queued_at: datetime
+    queued_at: datetime  # the step `queued`
+    requested_by: str | None  # the login of the team lead who asked for it last or moved it to the front
+    not_before: datetime | None  # in a waiting review: the end of its pause, or of its quiet time while `attempts` is 0
+    started_at: datetime | None  # the step `started` of the running attempt; null: no attempt runs yet
+    steps: list[StepAnswer]  # the steps of the running attempt after `started`
+    finished_at: datetime | None  # in a failed review: the time of the failure
     error: str | None  # of the last attempt
     cancelled_by: str | None  # in a running review: the worker is stopping it
 
 
+def steps_of(attempt: Attempt) -> list[StepAnswer]:
+    """In the order of the work, also when two steps have the same time."""
+    return [StepAnswer.model_validate(step) for step in sorted(attempt.steps, key=lambda step: STEPS.index(step.name))]
+
+
 def queue_entry(review: Review) -> QueueEntry:
-    pull_request = review.pull_request
+    pull_request, attempt = review.pull_request, _running_attempt(review)
     return QueueEntry(
         id=review.id, repository=pull_request.repository.name, number=pull_request.number, title=pull_request.title,
-        state=review.state, attempts=review.attempt_count, queued_at=review.queued_at, error=review.error,
-        cancelled_by=review.cancelled_by)
+        state=review.state, attempts=review.attempt_count, queued_at=review.queued_at,
+        requested_by=review.requested_by, not_before=review.not_before if review.state is ReviewState.WAITING else None,
+        started_at=attempt.started_at if attempt else None, steps=steps_of(attempt) if attempt else [],
+        finished_at=review.finished_at, error=review.error, cancelled_by=review.cancelled_by)
+
+
+def _running_attempt(review: Review) -> Attempt | None:
+    """None also while a review runs and the worker has not started its attempt yet."""
+    if review.state is not ReviewState.RUNNING or not review.attempts or review.attempts[-1].finished_at:
+        return None
+    return review.attempts[-1]
 
 
 @router.get("/queue")
@@ -67,12 +94,13 @@ def list_queue(session: DbSession, clock: ClockOfServer) -> list[QueueEntry]:
     is_failed = Review.state == ReviewState.FAILED
     reviews = session.scalars(
         sa.select(Review).join(Review.pull_request).join(PullRequest.repository)
-        .options(contains_eager(Review.pull_request).contains_eager(PullRequest.repository))
+        .options(contains_eager(Review.pull_request).contains_eager(PullRequest.repository),
+                 joinedload(Review.attempts).joinedload(Attempt.steps))  # one query, so that all parts agree
         .where(sa.or_(Review.state.in_([ReviewState.RUNNING, ReviewState.WAITING]),
                       sa.and_(is_failed, Review.finished_at >= clock() - FAILED_FOR)))
         .order_by(sa.case((Review.state == ReviewState.RUNNING, 0), (Review.state == ReviewState.WAITING, 1), else_=2),
                   sa.case((is_failed, Review.finished_at)).desc(),
-                  Review.requested_at.asc().nulls_last(), Review.queued_at, Review.id))
+                  Review.requested_at.asc().nulls_last(), Review.queued_at, Review.id)).unique()
     return [queue_entry(review) for review in reviews]
 
 
@@ -97,6 +125,16 @@ def repeat_review(review_id: ReviewId, request: Request, response: Response, ses
     _fetch(request, session, clock, settings, pull_request.repository.name, pull_request.number)
     return _put_first(changes.repeat_review, review_id, "The review was repeated",
                       response, session, clock, settings, me)
+
+
+@router.post("/reviews/{review_id}/move-to-front")
+def move_to_front(review_id: ReviewId, session: DbSession, clock: ClockOfServer, settings: SettingsOfServer,
+                  me: SignedIn) -> QueueEntry:
+    """Before all other waiting reviews, also before earlier requests."""
+    review = _change(changes.move_to_front, session, review_id, clock(), login=me.login)
+    entry = _save(session, clock, me, review, "The review was moved to the front")
+    wake_worker(settings)
+    return entry
 
 
 @router.post("/reviews/{review_id}/cancel",
@@ -135,7 +173,7 @@ def _fetch(request: Request, session: DbSession, clock: Clock, settings: Setting
 def _put_first(change: Callable[..., Asked], id: int, text: str, response: Response, session: DbSession, clock: Clock,
                settings: Settings, me: SignedIn) -> QueueEntry:
     try:
-        asked = _change(change, session, id, clock())
+        asked = _change(change, session, id, clock(), login=me.login)
         response.status_code = 202 if asked.created else 200
         return _save(session, clock, me, asked.review, text)
     finally:

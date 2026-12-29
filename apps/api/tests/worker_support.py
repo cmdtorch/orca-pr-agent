@@ -12,6 +12,7 @@ import os
 import shutil
 import threading
 import time
+from collections import Counter
 from contextlib import suppress
 from pathlib import Path
 
@@ -53,6 +54,27 @@ def failure(text, code="failed", at="asked"):
     return {"code": code, "text": text, "at": at}
 
 
+FIVE_HOURS_END, WEEK_END = "2026-01-10T14:00:00Z", "2026-01-15T09:00:00Z"  # the clock of the test begins on the 10th
+
+
+def refusal(limit="week", resets_at=WEEK_END):
+    """The model refuses one attempt because of a used-up limit. `limit`: "five_hour", "week" or None."""
+    return failure("You've hit your limit", "limit") | {"limit": limit, "resets_at": resets_at}
+
+
+def limits(five_hour=None, week=None):
+    """What the model reports about the windows: the used percentage, or (percentage, reset time), or None."""
+    def window(value, end):
+        used, resets_at = value if isinstance(value, tuple) else (value, end)
+        return None if used is None else {"used_percent": used, "resets_at": resets_at}
+    return {"five_hour": window(five_hour, FIVE_HOURS_END), "week": window(week, WEEK_END)}
+
+
+def report(tokens=None, **windows):
+    """What the model reports during one attempt: its tokens, and the arguments of `limits`."""
+    return {"tokens": tokens, "limits": limits(**windows) if windows else None}
+
+
 class Reviewer:
     """The stub of bridge.py with its GitHub: `folder` holds its files."""
 
@@ -64,20 +86,26 @@ class Reviewer:
 
     def pull(self, number=1, repository=REPOSITORY, **changes):
         """Sets a pull request on GitHub. A change of a known one keeps its other values. Besides the fields of PULL:
-        `failures`: [failure(...)] for the next attempts; `unchanged`: only the base branch was merged in; `review`:
-        changes of the result."""
+        `failures`: [failure(...)] and `reports`: [report(...)] for the next attempts; `unchanged`: only the base
+        branch was merged in; `review`: changes of the result."""
         path = self.folder / "pulls" / repository.replace("/", "__") / f"{number}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         pull = json.loads(path.read_text()) if path.exists() else {
             "number": number, "title": f"Change {number}", "author": "ben", "head": "a", "draft": False,
             "state": "OPEN", "url": f"https://github.com/{repository}/pull/{number}",
             "created_at": "2026-01-10T12:00:00Z", "merged_at": None, "closed_at": None, "reviewed": None,
-            "skipped": False, "selected": True, "failures": [], "unchanged": False, "review": {}}
+            "skipped": False, "selected": True, "failures": [], "reports": [], "unchanged": False, "review": {}}
         path.write_text(json.dumps(pull | changes))
 
     def settings(self, **values):
         """Values of the server files, for example `max_parallel=1`. The values of the team leads are stronger."""
         (self.folder / "settings.json").write_text(json.dumps(values))
+
+    def limits(self, answered=True, limit=None, resets_at=None, **windows):
+        """The answer to the hourly question about the limits, with the arguments of `limits`. Without it the question
+        fails. `answered=False`: the model refuses it because of `limit`."""
+        (self.folder / "limits.json").write_text(json.dumps(
+            {"answered": answered, "limit": limit, "resets_at": resets_at} | limits(**windows)))
 
     def repositories(self, *names):
         (self.folder / "repositories.json").write_text(json.dumps(
@@ -101,7 +129,8 @@ class Reviewer:
 
     def hold(self, place):
         """The reviewer waits at "start", "asked", "published" (GitHub has just taken the review), "settings",
-        "repos", "select" or "select-one". The last three hold an answer that GitHub has given already."""
+        "limits", "signals", "status", "repos", "select" or "select-one". The last three hold an answer that GitHub has
+        given already."""
         (self.folder / f"hold-{place}").touch()
 
     def wait_for(self, place):
@@ -136,6 +165,63 @@ class Reviewer:
     def statuses(self, head="a"):
         """All statuses of the bot on a commit, the oldest first: [(state, text)]."""
         return [(state, text) for sha, state, text in self._lines("statuses") if sha == head]
+
+    # The reactions and comments of the pull requests
+
+    BOT = "the bot"
+
+    def _signals_file(self, number, repository):
+        return self.folder / "signals" / f"{repository.replace('/', '__')}-{number}.json"
+
+    def _signals(self, number, repository):
+        path = self._signals_file(number, repository)
+        return json.loads(path.read_text()) if path.exists() else {"reactions": [], "comments": []}
+
+    def _set_signals(self, number, repository, signals):
+        path = self._signals_file(number, repository)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(signals))
+
+    def react(self, content, user=BOT, number=1, repository=REPOSITORY):
+        """Somebody reacts to a pull request. Only while no call of `signals` runs for it."""
+        signals = self._signals(number, repository)
+        signals["reactions"].append({"user": user, "content": content})
+        self._set_signals(number, repository, signals)
+
+    def delete_comments(self, number=1, repository=REPOSITORY):
+        """A person deletes the comments of the bot. Only while no call of `signals` runs for the pull request."""
+        self._set_signals(number, repository, self._signals(number, repository) | {"comments": []})
+
+    def reactions(self, number=1, repository=REPOSITORY):
+        """[(user, "eyes" or "rocket")]"""
+        return [(item["user"], item["content"]) for item in self._signals(number, repository)["reactions"]]
+
+    def comments(self, number=1, repository=REPOSITORY):
+        """The comments of the bot: {id: text}."""
+        return {item["id"]: item["text"] for item in self._signals(number, repository)["comments"]}
+
+    def changed_signals(self, number=1, repository=REPOSITORY):
+        """What the bot changed on a pull request, the oldest first: "eyes", "delete eyes", "comment",
+        "change comment", "delete comment"..."""
+        return [what for name, of, what in self._lines("signals") if (name, of) == (repository, number)]
+
+    def refuses(self, what, text="GitHub did not answer", done=False):
+        """From now on GitHub refuses this change of `changed_signals`, or the reading of all "reactions", until
+        `accepts(what)`. `done`: it does it all the same, and only its answer is lost."""
+        path = self.folder / f"refused-{what}.json"
+        path.with_suffix(".part").write_text(json.dumps({"text": text, "done": done}))
+        path.with_suffix(".part").replace(path)
+
+    def accepts(self, what):
+        (self.folder / f"refused-{what}.json").unlink()
+
+    def most_at_once(self):
+        """The highest number of `signals` and `status` calls at one time: (of all, of one pull request)."""
+        now, of_all, of_one = Counter(), 0, 0
+        for name, number, change in self._lines("at-once"):
+            now[name, number] += change
+            of_all, of_one = max(of_all, now.total()), max(of_one, now[name, number])
+        return of_all, of_one
 
     def end(self):
         """Ends what a killed worker left."""
@@ -173,9 +259,20 @@ class RunningWorker:
         except BaseException as error:
             self.error = error
 
-    def tick(self):
-        """One pass of the loop, up to its end."""
+    def tick(self, signals=True):
+        """One pass of the loop, up to its end. `signals`: also up to the end of the calls of `signals` and `status`,
+        which run beside the loop."""
         asyncio.run_coroutine_threadsafe(self.worker.tick(), self.loop).result(20)
+        if signals:
+            until(lambda: not self.worker.signals.running)
+
+    def between_ticks(self, look):
+        """`look()` while no pass of the loop runs. A pass that began before the last change has then ended, with its
+        calls of the reviewer, except those of `signals` and `status`."""
+        async def alone():
+            async with self.worker._one_tick:
+                return look()
+        return asyncio.run_coroutine_threadsafe(alone(), self.loop).result(20)
 
     def wait_for_sweep(self):
         """Waits for the end of the sweep that the start of the worker began, and of any other one that runs."""
