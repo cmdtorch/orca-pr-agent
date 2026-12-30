@@ -177,10 +177,7 @@ test('without a choice there is no file', () => {
   expect(screen.getByText('You use the usual settings. You need no file.')).toBeVisible()
   expect(file()).toBeUndefined()
   expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled()
-  expect(screen.getByLabelText('Language of the findings')).toHaveValue(usual.language)
-  expect(screen.getByLabelText('Wait after the last commit')).toHaveValue(String(usual.quiet_minutes))
-  expect(screen.getByLabelText('Most findings in one review')).toHaveValue(String(usual.max_findings))
-  expect(screen.getByLabelText('Review drafts too')).toHaveProperty('checked', !usual.skip_drafts)
+  for (const field of screen.getAllByRole('combobox')) expect(field).toHaveDisplayValue('As usual')
 })
 
 // @scenario developer-guide :: File with the chosen settings
@@ -199,8 +196,19 @@ test('the file holds only the chosen settings, and the whole list of files', asy
   })
   await user.click(screen.getByRole('button', { name: 'Copy' }))
   expect(await navigator.clipboard.readText()).toBe(file())
-  await user.selectOptions(screen.getByLabelText('Language of the findings'), 'English')
+  await user.selectOptions(screen.getByLabelText('Language of the findings'), 'As usual')
   expect(settings()).not.toHaveProperty('language')
+})
+
+// @scenario developer-guide :: Team leads changed a usual value
+test('a chosen value is in the file, also when the product starts with it', async () => {
+  const { user } = openPage('/guide/settings')
+  await user.selectOptions(screen.getByLabelText('Language of the findings'), usual.language)
+  await user.selectOptions(screen.getByLabelText('Wait after the last commit'), String(usual.quiet_minutes))
+  await user.selectOptions(screen.getByLabelText('Most findings in one review'), String(usual.max_findings))
+  expect(JSON.parse(file()!)).toEqual({
+    language: usual.language, quiet_minutes: usual.quiet_minutes, max_findings: usual.max_findings,
+  })
 })
 
 // @scenario developer-guide :: Answer to a problem

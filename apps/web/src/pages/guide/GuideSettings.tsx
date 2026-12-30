@@ -10,15 +10,9 @@ const CHAPTERS = [
   { at: 13.7, name: 'Files to leave out' },
 ]
 
-/** The usual values, as in `auto-review/config.json`. A list of a repository replaces the usual one, so the file that the
- *  page makes must hold all of it. */
-const USUAL = {
-  language: 'English',
-  quiet_minutes: 1,
-  max_findings: 10,
-  skip_drafts: true,
-  diff_ignore: ['*.lock', 'package-lock.json', 'pnpm-lock.yaml', '*.min.js', '*.min.css', '*.map', '*.snap'],
-}
+/** The usual list, as in `auto-review/config.json`. A list of a repository replaces it, so the file that the page makes
+ *  must hold all of it. */
+const USUAL_DIFF_IGNORE = ['*.lock', 'package-lock.json', 'pnpm-lock.yaml', '*.min.js', '*.min.css', '*.map', '*.snap']
 
 const LANGUAGES = ['English', 'Russian', 'Azerbaijani', 'German']
 const MINUTES = [1, 5, 15, 30].map((minutes) => ({
@@ -31,7 +25,10 @@ export function GuideSettings() {
       <GuideHead title="Settings" text="You need them only when the usual settings do not fit your team." />
       <Film src={film} poster={poster} chapters={CHAPTERS}
         label="A film without sound: the findings change from English to German, the bot waits for the last commit, generated files are left out, and all of it is in the file .pr-review.json" />
-      <Part title="Make your file" text="Choose, then copy the file to the main branch of your repository."><Builder /></Part>
+      <Part title="Make your file"
+        text="Choose, then copy the file to the main branch of your repository. Your team leads set the usual values.">
+        <Builder />
+      </Part>
       <Part title="Good to know">
         <div className="guide-cards">
           <GuideCard title="A list replaces the usual list"
@@ -51,27 +48,28 @@ export function GuideSettings() {
   )
 }
 
-/** Makes `.pr-review.json` with only the values that differ from the usual ones. */
+/** Makes `.pr-review.json` with only the chosen values. The page does not know the usual ones: the team leads can have
+ *  changed them. So it also writes a value that is the usual one at the start of the product. */
 function Builder() {
-  const [language, setLanguage] = useState(USUAL.language)
-  const [minutes, setMinutes] = useState(String(USUAL.quiet_minutes))
-  const [most, setMost] = useState(String(USUAL.max_findings))
-  const [withDrafts, setWithDrafts] = useState(!USUAL.skip_drafts)
+  const [language, setLanguage] = useState('')
+  const [minutes, setMinutes] = useState('')
+  const [most, setMost] = useState('')
+  const [withDrafts, setWithDrafts] = useState(false)
   const [withoutGenerated, setWithoutGenerated] = useState(false)
   const settings = {
-    ...(language !== USUAL.language && { language }),
-    ...(Number(minutes) !== USUAL.quiet_minutes && { quiet_minutes: Number(minutes) }),
-    ...(Number(most) !== USUAL.max_findings && { max_findings: Number(most) }),
+    ...(language && { language }),
+    ...(minutes && { quiet_minutes: Number(minutes) }),
+    ...(most && { max_findings: Number(most) }),
     ...(withDrafts && { skip_drafts: false }),
-    ...(withoutGenerated && { diff_ignore: [...USUAL.diff_ignore, 'src/generated/*'] }),
+    ...(withoutGenerated && { diff_ignore: [...USUAL_DIFF_IGNORE, 'src/generated/*'] }),
   }
   const hasChanges = Object.keys(settings).length > 0
   return (
     <div className="guide-columns guide-columns-even">
       <div className="guide-fields">
-        <SelectField label="Language of the findings" options={LANGUAGES} value={language} onChange={setLanguage} />
-        <SelectField label="Wait after the last commit" options={MINUTES} value={minutes} onChange={setMinutes} />
-        <SelectField label="Most findings in one review" options={['5', '10', '20']} value={most} onChange={setMost} />
+        <SelectField label="Language of the findings" all="As usual" options={LANGUAGES} value={language} onChange={setLanguage} />
+        <SelectField label="Wait after the last commit" all="As usual" options={MINUTES} value={minutes} onChange={setMinutes} />
+        <SelectField label="Most findings in one review" all="As usual" options={['5', '10', '20']} value={most} onChange={setMost} />
         <CheckField label="Review drafts too" value={withDrafts} onChange={setWithDrafts} />
         <CheckField label="Leave out src/generated/" value={withoutGenerated} onChange={setWithoutGenerated} />
       </div>
