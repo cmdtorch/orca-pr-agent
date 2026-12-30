@@ -3,7 +3,7 @@ import { beforeEach, expect, test } from 'vitest'
 import type { Repository } from '../../api/types'
 import { queueEntry, repository, setting, settings } from '../../test/answers'
 import { play, playServer, refuse, wait } from '../../test/play'
-import { openPage, setClock } from '../../test/render'
+import { openPage, passTime, setClock } from '../../test/render'
 
 const NAME = 'acme/checkout-ui'
 const OFF: Partial<Repository> = { is_on: false, turned_off_by: 'team_lead' }
@@ -24,7 +24,12 @@ function playRepository(fields: Partial<Repository> = {}) {
 }
 
 const rowOf = async (name: string) => (await screen.findByRole('cell', { name })).closest('tr')!
+const title = (name: string) => screen.getByRole('columnheader', { name })
+const sortBy = (name: string) => within(title(name)).getByRole('button', { name })
+const search = () => screen.getByRole('searchbox', { name: 'Search' })
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => cell.textContent)
+/** The names of the repositories in the list, from the top. */
+const names = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => cells(row)[0])
 
 // @scenario management-pages :: Turn a repository on
 test('the switch turns a repository on without a question', async () => {
@@ -164,4 +169,84 @@ test('a refused switch shows the reason and what the server has', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The server file turns this repository off')
   expect(await screen.findByText('Off by the server file')).toBeVisible()
   await waitFor(() => expect(reviews).toBeDisabled())
+})
+
+/** Opens the page with these repositories. */
+async function openList(...list: Partial<Repository>[]) {
+  play('get', '/repositories', list.map(repository))
+  const { user } = openPage('/repositories')
+  await screen.findByRole('table')
+  return user
+}
+
+// @scenario management-pages :: Search a repository
+test('the search finds a part of the name in any letter case', async () => {
+  const user = await openList({ name: 'acme/core-billing' }, { name: 'acme/docs-site' })
+  expect(search()).toHaveAttribute('placeholder', 'Name of a repository')
+  await user.type(search(), 'BILL')
+  await passTime(0.3)
+  expect(names()).toEqual(['acme/core-billing'])
+  expect(screen.getByRole('heading', { name: '1 repository' })).toBeVisible()
+})
+
+// @scenario management-pages :: Repositories that are off
+test('"Off" holds the repositories that a team lead or the server file turned off', async () => {
+  const user = await openList(
+    { name: 'acme/a' }, { name: 'acme/b', ...OFF }, { name: 'acme/c', is_on: false, turned_off_by: 'server_file' })
+  const state = screen.getByRole('combobox', { name: 'State' })
+  expect(within(state).getAllByRole('option').map((option) => option.textContent)).toEqual(['All states', 'On', 'Off'])
+  await user.selectOptions(state, 'Off')
+  expect(names()).toEqual(['acme/b', 'acme/c'])
+  expect(screen.getByRole('heading', { name: '2 repositories' })).toBeVisible()
+  await user.selectOptions(state, 'On')
+  expect(names()).toEqual(['acme/a'])
+})
+
+// @scenario list-controls :: Sort the repositories
+test('"Own rules" sorts by the number, and no own rules count as 0', async () => {
+  const user = await openList({ name: 'acme/c', own_rules: 1 }, { name: 'acme/b', own_rules: 3 }, { name: 'acme/a' })
+  expect(names()).toEqual(['acme/a', 'acme/b', 'acme/c'])
+  expect(title('Repository')).toHaveAttribute('aria-sort', 'ascending')
+  await user.click(sortBy('Own rules'))
+  expect(names()).toEqual(['acme/b', 'acme/c', 'acme/a'])
+  expect(title('Own rules')).toHaveAttribute('aria-sort', 'descending')
+  await user.click(sortBy('Own rules'))
+  expect(names()).toEqual(['acme/a', 'acme/c', 'acme/b'])
+  expect(title('Own rules')).toHaveAttribute('aria-sort', 'ascending')
+  expect(within(title('Review')).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('"State" sorts from "Off" to "On"', async () => {
+  const user = await openList(
+    { name: 'acme/a' }, { name: 'acme/b', is_on: false, turned_off_by: 'server_file' }, { name: 'acme/c', ...OFF })
+  await user.click(sortBy('State'))
+  expect(names()).toEqual(['acme/c', 'acme/b', 'acme/a'])
+  await user.click(sortBy('State'))
+  expect(names()).toEqual(['acme/a', 'acme/b', 'acme/c'])
+})
+
+// @scenario list-controls :: Pages of the repositories and accounts
+test('55 repositories stand on two pages', async () => {
+  const name = (index: number) => `acme/r${String(index + 1).padStart(2, '0')}`
+  const user = await openList(...Array.from({ length: 55 }, (_, index) => ({ name: name(index) })))
+  expect(names()).toHaveLength(50)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(names()).toEqual(['acme/r51', 'acme/r52', 'acme/r53', 'acme/r54', 'acme/r55'])
+  expect(screen.getByText('51–55 of 55')).toBeVisible()
+  expect(screen.getByRole('heading', { name: '55 repositories' })).toBeVisible()
+})
+
+// @scenario list-controls :: Nothing matches
+test('without a match the page offers to clear the search and the filter', async () => {
+  const user = await openList({ name: 'acme/a' }, { name: 'acme/b', ...OFF })
+  await user.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'Off')
+  await user.type(search(), 'acme/a')
+  await passTime(0.3)
+  expect(screen.getByRole('heading', { name: 'No repositories found' })).toBeVisible()
+  expect(screen.getByText('Nothing matches the search and the filters.')).toBeVisible()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(names()).toEqual(['acme/a', 'acme/b'])
+  expect(search()).toHaveValue('')
+  expect(screen.getByRole('combobox', { name: 'State' })).toHaveValue('')
 })

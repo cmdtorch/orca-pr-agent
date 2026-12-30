@@ -10,8 +10,9 @@ interface PagerProps {
   onPage: (page: number) => void
 }
 
-/** "51–100 of 112" with "Previous" and "Next", at the end of a `<Card flush>`. */
+/** "51–100 of 112" with "Previous" and "Next", at the end of a `<Card flush>`. It draws nothing for one page. */
 export function Pager({ page, size, total, onPage }: PagerProps) {
+  if (total <= size) return null
   const first = (page - 1) * size + 1
   const last = Math.min(page * size, total)
   return (

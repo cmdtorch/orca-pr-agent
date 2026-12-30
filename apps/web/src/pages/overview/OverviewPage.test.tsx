@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
 import type { Statistics } from '../../api/types'
 import { limits, reviewGroup, statistics } from '../../test/answers'
@@ -73,7 +73,7 @@ test('the overview opens with the numbers of the last 7 days', async () => {
   await loaded()
   expect(sent.map(({ query }) => query)).toEqual([{ days: '7' }])
   expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByLabelText('Repository')).toHaveDisplayValue('All repositories')
+  expect(screen.getByRole('combobox', { name: 'Repository' })).toHaveDisplayValue('All repositories')
 
   expect(card('Reviews')).toEqual(['96', 'of 61 pull requests'])
   expect(card('Findings')).toEqual(['148', '9 of them critical'])
@@ -151,7 +151,7 @@ test('one repository changes all numbers, charts and tables', async () => {
   const { user } = openPage('/')
   await loaded()
   await screen.findByRole('option', { name: 'acme/core-billing' })
-  await user.selectOptions(screen.getByLabelText('Repository'), 'acme/core-billing')
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Repository' }), 'acme/core-billing')
   await waitFor(() => expect(card('Reviews')[0]).toBe('1'))
   expect(sent.at(-1)!.query).toEqual({ days: '7', repository: 'acme/core-billing' })
   expectOneReview()
@@ -228,7 +228,7 @@ test('a period without reviews', async () => {
   expect(screen.getByText('Published reviews show up here. Choose a longer period or another repository.')).toBeVisible()
   expect(screen.queryByRole('group', { name: 'Reviews' })).not.toBeInTheDocument()
 
-  expect(screen.getByLabelText('Repository')).toBeEnabled()
+  expect(screen.getByRole('combobox', { name: 'Repository' })).toBeEnabled()
   play('get', '/statistics', () => oneReview(30))
   await user.click(screen.getByRole('button', { name: '30 days' }))
   await loaded()
@@ -271,4 +271,99 @@ test('the filters stay when the statistics do not load', async () => {
   expect(await screen.findByText(NO_ANSWER)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
   expect(screen.getByRole('button', { name: '30 days' })).toBeEnabled()
+})
+
+const names = (name: string) => rows(name).map(([first]) => first)
+const titles = (name: string) => [...screen.getByRole('table', { name }).querySelectorAll('th')]
+const sorted = (name: string) => titles(name).map((title) => title.getAttribute('aria-sort'))
+const titleButton = (table: string, name: string) =>
+  within(screen.getByRole('table', { name: table })).getByRole('button', { name })
+
+// @scenario list-controls :: Sort the groups of the overview
+test('each table of the groups has its own order', async () => {
+  play('get', '/statistics', () => lastWeek({
+    repositories: [
+      group('acme/docs-site', 7, 5, 1, 6, 0, 4), group('acme/core-billing', 31, 18, 4, 58, 5, 8),
+      group('acme/auth-gateway', 24, 16, 3, 31, 9, 11),
+    ],
+    authors: [
+      group(null, 9, 1, 0, 1, 1, 1), group('maria-s', 26, 17, 3, 33, 2, 12), group('alexey-k', 29, 17, 5, 27, 0, 9),
+      group('Dmitry-v', 21, 13, 4, 41, 3, 6),
+    ],
+  }))
+  const { user } = openPage('/')
+  await loaded()
+  const repositories = ['acme/core-billing', 'acme/auth-gateway', 'acme/docs-site']
+  expect(names('Repositories')).toEqual(repositories)
+  expect(names('Authors')).toEqual(['alexey-k', 'maria-s', 'Dmitry-v', '—'])
+  for (const table of ['Repositories', 'Authors']) {
+    expect(titles(table).every((title) => title.querySelector('button') !== null)).toBe(true)
+    expect(sorted(table)).toEqual([null, 'descending', null, null, null, null, null])
+  }
+
+  await user.click(titleButton('Authors', 'Critical'))
+  expect(names('Authors')).toEqual(['Dmitry-v', 'maria-s', '—', 'alexey-k'])
+  expect(sorted('Authors')).toEqual([null, null, null, null, null, 'descending', null])
+  expect(names('Repositories')).toEqual(repositories)
+  expect(sorted('Repositories')).toEqual([null, 'descending', null, null, null, null, null])
+})
+
+test.each([
+  ['Author', ['alexey-k', 'Dmitry-v', 'maria-s', '—'], ['maria-s', 'Dmitry-v', 'alexey-k', '—']],
+  ['Pull requests', ['maria-s', '—', 'alexey-k', 'Dmitry-v'], ['Dmitry-v', 'alexey-k', '—', 'maria-s']],
+  ['Open now', ['—', 'Dmitry-v', 'maria-s', 'alexey-k'], ['alexey-k', 'maria-s', 'Dmitry-v', '—']],
+  ['Findings', ['Dmitry-v', 'alexey-k', 'maria-s', '—'], ['—', 'maria-s', 'alexey-k', 'Dmitry-v']],
+  ['Ready', ['alexey-k', 'maria-s', '—', 'Dmitry-v'], ['Dmitry-v', '—', 'maria-s', 'alexey-k']],
+])('"%s" sorts the authors, and turns the order', async (title, first, second) => {
+  play('get', '/statistics', () => lastWeek({ authors: [
+    group('alexey-k', 9, 20, 1, 30, 0, 40), group('Dmitry-v', 8, 10, 3, 40, 0, 10), group('maria-s', 7, 40, 2, 20, 0, 30),
+    group(null, 6, 30, 4, 10, 0, 20),
+  ] }))
+  const { user } = openPage('/')
+  await loaded()
+  await user.click(titleButton('Authors', title))
+  expect(names('Authors')).toEqual(first)
+  await user.click(titleButton('Authors', title))
+  expect(names('Authors')).toEqual(second)
+})
+
+/** 55 authors: "author 1" has the most reviews. */
+const manyAuthors = () => Array.from({ length: 55 }, (_, index) => group(`author ${index + 1}`, 100 - index, 1, 0, index, 0, 0))
+
+// @scenario list-controls :: Pages of the groups
+test('the authors have pages of their own', async () => {
+  play('get', '/statistics', () => lastWeek({
+    repositories: ['acme/a', 'acme/b', 'acme/c'].map((name) => group(name, 1, 1, 0, 0, 0, 0)), authors: manyAuthors(),
+  }))
+  const { user } = openPage('/')
+  await loaded()
+  const section = (name: string) => within(screen.getByRole('table', { name }).closest('section')!)
+  expect(section('Authors').getByText('1–50 of 55')).toBeVisible()
+  expect(names('Authors')).toHaveLength(50)
+  await user.click(section('Authors').getByRole('button', { name: 'Next' }))
+  expect(section('Authors').getByText('51–55 of 55')).toBeVisible()
+  expect(names('Authors')).toEqual(['author 51', 'author 52', 'author 53', 'author 54', 'author 55'])
+  expect(names('Repositories')).toEqual(['acme/a', 'acme/b', 'acme/c'])
+  expect(section('Repositories').queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument()
+  expect(section('Repositories').queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
+})
+
+// @scenario list-controls :: Change of the list opens page 1
+test.each([
+  ['period', () => screen.getByRole('button', { name: '30 days' }).click()],
+  ['repository', () => {
+    fireEvent.change(screen.getByRole('combobox', { name: 'Repository' }), { target: { value: 'acme/core-billing' } })
+  }],
+])('another %s opens page 1 of the groups and keeps their order', async (_, change) => {
+  const sent = play('get', '/statistics', () => lastWeek({ authors: manyAuthors() }))
+  const { user } = openPage('/')
+  await loaded()
+  await screen.findByRole('option', { name: 'acme/core-billing' })
+  await user.click(titleButton('Authors', 'Findings'))
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(names('Authors')).toEqual(['author 5', 'author 4', 'author 3', 'author 2', 'author 1'])
+  act(change)
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(await screen.findByText('1–50 of 55')).toBeVisible()
+  expect(names('Authors')[0]).toBe('author 55')
 })

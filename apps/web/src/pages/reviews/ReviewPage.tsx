@@ -9,34 +9,39 @@ import { capitalize, formatDuration, formatTokens, NONE, plural } from '../../ui
 import { BackLink, Card, CardSkeletons, Empty, PageHead, SectionState, Skeleton } from '../../ui/section'
 import { AttemptCards, AttemptTable } from './Attempts'
 import { Findings } from './Findings'
+import { EarlierNotice, History, type ListState } from './History'
 import './reviews.css'
 
 const MOST_ATTEMPTS = 3
 
 export function ReviewPage() {
   const { id = '' } = useParams()
-  const { state } = useLocation() as { state: { search?: string } | null }
+  const { state } = useLocation() as { state: ListState }
   return (
     <>
       <BackLink to={`/reviews${state?.search ?? ''}`}>Reviews</BackLink>
       <SectionState query={useQuery(reviewQuery(id))} skeleton={<ReviewSkeleton />} missing={<Missing />}>
-        {(review) => <Details review={review} />}
+        {(review) => (
+          <>
+            <EarlierNotice review={review} state={state} />
+            <Head review={review} />
+            <History review={review} state={state} />
+            <Details review={review} />
+          </>
+        )}
       </SectionState>
     </>
   )
 }
 
 function Details({ review }: { review: Review }) {
-  if (review.state === 'failed') return <><Head review={review} /><AttemptTable attempts={review.attempts} /></>
-  if (!review.verdict) return <><Head review={review} /><AttemptCards review={review} /></>
+  if (review.state === 'failed') return <AttemptTable attempts={review.attempts} />
+  if (!review.verdict) return <AttemptCards review={review} />
   return (
-    <>
-      <Head review={review} />
-      <div className="grid-wide">
-        <Findings findings={review.findings} />
-        <AttemptCards review={review} />
-      </div>
-    </>
+    <div className="grid-wide">
+      <Findings findings={review.findings} />
+      <AttemptCards review={review} />
+    </div>
   )
 }
 
@@ -115,6 +120,10 @@ const ReviewSkeleton = () => (
       <Skeleton width="30%" height={22} />
       <Skeleton width="70%" />
       <Skeleton height={60} />
+    </Card>
+    <Card>
+      <Skeleton width="30%" height={20} />
+      <Skeleton height={80} />
     </Card>
     <div className="grid-wide">
       <div className="review-list"><CardSkeletons count={3} /></div>

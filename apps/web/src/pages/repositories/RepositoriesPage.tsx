@@ -5,44 +5,80 @@ import { keys, queueQuery, repositoriesQuery } from '../../api/queries'
 import type { Repository } from '../../api/types'
 import { useAction } from '../../ui/action'
 import { Badge } from '../../ui/badge'
-import { LinkButton } from '../../ui/button'
+import { Button, LinkButton } from '../../ui/button'
 import { ConfirmDialog } from '../../ui/dialog'
-import { Switch } from '../../ui/fields'
+import { SearchField, SelectField, Switch } from '../../ui/fields'
+import { useFilters } from '../../ui/filters'
 import { NONE, plural } from '../../ui/format'
+import { useLocalList } from '../../ui/local-list'
+import { Pager } from '../../ui/pager'
 import { Card, Empty, PageHead, SectionState, TableSkeleton } from '../../ui/section'
 import { Table, type Column } from '../../ui/table'
 
+const STATE_CHOICES = [{ value: 'on', text: 'On' }, { value: 'off', text: 'Off' }]
+
+const SORTS = {
+  name: ({ name }: Repository) => name,
+  state: (repository: Repository) => stateText(repository),
+  own_rules: ({ own_rules }: Repository) => own_rules,
+}
+const SORT_KEYS = Object.keys(SORTS) as (keyof typeof SORTS)[]
+
 const COLUMNS: Column<Repository>[] = [
-  { title: 'Repository', cell: ({ name }) => <span className="mono">{name}</span> },
-  { title: 'State', cell: (repository) => <RepositoryState repository={repository} /> },
-  { title: 'Own rules', cell: ({ own_rules }) => (own_rules ? plural(own_rules, 'rule') : NONE) },
+  { title: 'Repository', sort: 'name', cell: ({ name }) => <span className="mono">{name}</span> },
+  { title: 'State', sort: 'state', cell: (repository) => <RepositoryState repository={repository} /> },
+  { title: 'Own rules', sort: 'own_rules', first: 'desc', cell: ({ own_rules }) => (
+    own_rules ? plural(own_rules, 'rule') : NONE
+  ) },
   { title: 'Review', cell: (repository) => <ReviewSwitch repository={repository} /> },
   { title: '', cell: ({ name }) => <LinkButton to={`/repositories/${name}`}>Rules</LinkButton> },
 ]
 
 export function RepositoriesPage() {
   const query = useQuery(repositoriesQuery())
+  const filters = useFilters(['search', 'state'], { sorts: SORT_KEYS, first: { sort: 'name', direction: 'asc' } })
+  const { values, set } = filters
+  const list = useLocalList({
+    rows: query.data, filters, sorts: SORTS,
+    searched: ({ name }) => name,
+    matches: ({ is_on }) => !values.state || values.state === (is_on ? 'on' : 'off'),
+  })
   return (
     <>
       <PageHead title="Repositories" text="The bot reviews new pull requests in every repository that is on." />
-      <SectionState query={query} skeleton={<TableSkeleton />} isEmpty={(list) => list.length === 0}
+      <div className="filters">
+        <SearchField {...filters.search} placeholder="Name of a repository" />
+        <SelectField label="State" all="All states" value={values.state} options={STATE_CHOICES}
+          onChange={(state) => set({ state })} />
+      </div>
+      <SectionState query={query} skeleton={<TableSkeleton />} isEmpty={(all) => all.length === 0}
         empty={(
           <Empty icon="repositories" title="No repositories yet"
             text="Install the GitHub App on a repository. It shows up here after that." />
         )}>
-        {(list) => (
-          <Card flush title={plural(list.length, 'repository', 'repositories')}>
-            <Table label="Repositories" columns={COLUMNS} rows={list} rowKey={({ name }) => name} />
+        {() => (list.total === 0 ? (
+          <Empty icon="repositories" title="No repositories found" text="Nothing matches the search and the filters.">
+            <Button onClick={filters.clear}>Clear filters</Button>
+          </Empty>
+        ) : (
+          <Card flush title={plural(list.total, 'repository', 'repositories')}>
+            <Table label="Repositories" columns={COLUMNS} rows={list.rows} rowKey={({ name }) => name}
+              sorting={list.sorting} />
+            <Pager {...list.pager} />
           </Card>
-        )}
+        ))}
       </SectionState>
     </>
   )
 }
 
-function RepositoryState({ repository: { is_on, turned_off_by } }: { repository: Repository }) {
-  if (is_on) return <Badge tone="ok">On</Badge>
-  return <Badge>{turned_off_by === 'server_file' ? 'Off by the server file' : 'Off'}</Badge>
+function stateText({ is_on, turned_off_by }: Repository): string {
+  if (is_on) return 'On'
+  return turned_off_by === 'server_file' ? 'Off by the server file' : 'Off'
+}
+
+function RepositoryState({ repository }: { repository: Repository }) {
+  return <Badge tone={repository.is_on ? 'ok' : undefined}>{stateText(repository)}</Badge>
 }
 
 /** It turns a repository on at once, and asks before it turns one off. */

@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
 import type { Review } from '../../api/types'
-import { attempt, finding, queueEntry, review } from '../../test/answers'
-import { play, playServer, refuse, wait } from '../../test/play'
+import { attempt, finding, historyEntry, queueEntry, review, reviewEntry } from '../../test/answers'
+import { play, playServer, refuse, wait, type Sent } from '../../test/play'
 import { openPage, passTime, setClock } from '../../test/render'
 
 const main = () => within(screen.getByRole('main'))
@@ -11,6 +11,9 @@ const repeatButton = () => main().queryByRole('button', { name: 'Repeat' })
 /** The card with this heading. */
 const card = async (heading: string) =>
   within((await screen.findByRole('heading', { name: heading })).closest<HTMLElement>('.card')!)
+
+/** The first card, with the title of the pull request. The history repeats some of its texts. */
+const head = () => card('fix: round tax to two digits')
 
 /** The lines of an attempt, as ["Queued", "10:42:03"]. */
 const steps = async (heading: string) =>
@@ -164,7 +167,7 @@ test('a failed review shows the last step and the error of each attempt', async 
     ],
   })
   expect(main().getByText(/^No review was published\./)).toBeVisible()
-  expect(main().getByText('Failed')).toBeVisible()
+  expect((await head()).getByText('Failed')).toBeVisible()
   const [, ...rows] = within(screen.getByRole('table', { name: 'Attempts' })).getAllByRole('row')
   expect(rows.map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))).toEqual([
     ['1', '28 Dec, 16:20:14', 'Reviewer asked', 'The model did not answer in 40 minutes'],
@@ -181,7 +184,7 @@ test.each([
 ])('a cancelled review says who or what cancelled it: %s %s', async (cancelled_by, cancel_reason, text) => {
   await open({ ...nothing, state: 'cancelled', cancelled_by, cancel_reason, attempts: [] })
   expect(main().getByText(text)).toBeVisible()
-  expect(main().getByText('Cancelled')).toBeVisible()
+  expect((await head()).getByText('Cancelled')).toBeVisible()
   expect(repeatButton()).toBeEnabled()
 })
 
@@ -189,7 +192,7 @@ test.each([
 test('a review with a note shows it and no verdict', async () => {
   await open({ ...nothing, state: 'done', note: 'Only the base branch was merged in' })
   expect(main().getByText('Only the base branch was merged in')).toBeVisible()
-  expect(main().getAllByText('Done')[0]).toBeVisible()
+  expect((await head()).getByText('Done')).toBeVisible()
   for (const verdict of ['Ready', 'Not ready']) expect(main().queryByText(verdict)).not.toBeInTheDocument()
   expect(main().queryByText(/risk|finding/i)).not.toBeInTheDocument()
 })
@@ -275,4 +278,144 @@ test('placeholders show while the review loads', async () => {
   expect(await screen.findByRole('status', { name: 'Loading' })).toBeVisible()
   expect(main().getByRole('link', { name: 'Reviews' })).toBeVisible()
   expect(repeatButton()).not.toBeInTheDocument()
+})
+
+/** The card with the history, its links and their parts, for example ["Review 2", "Not ready", "7 findings", ...]. */
+const history = () => card(screen.getByRole('heading', { name: /of this pull request$/ }).textContent)
+const historyLinks = async () => (await history()).getAllByRole('link')
+const historyTexts = async () => (await historyLinks()).map((link) =>
+  [...link.querySelectorAll('strong, .badge, p')].map((part) => part.textContent))
+const historyLink = (number: number) => main().getByRole('link', { name: new RegExp(`^Review ${number}\\b`) })
+const marked = async () => (await historyLinks()).filter((link) => link.getAttribute('aria-current') === 'page')
+const EARLIER = 'This is an earlier review.'
+
+/** Four reviews with the ids 11 to 14. The last one has the number 4. */
+const HISTORY = [
+  historyEntry({ id: 14, number: 4, findings: 3 }),
+  historyEntry({ id: 13, number: 3, state: 'failed', verdict: null, findings: null, queued_at: '2026-12-28T17:20:00Z' }),
+  historyEntry({ id: 12, number: 2, findings: 7, commit: '41ab7d2e4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d', queued_at: '2026-12-28T14:05:00Z' }),
+  historyEntry({ id: 11, number: 1, verdict: 'ready', findings: 1, commit: 'c07e55b4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6', queued_at: '2026-12-27T16:31:00Z' }),
+]
+
+/** Each of the four reviews has a summary and a finding with its number. */
+const playHistory = () => play('get', '/reviews/:id', ({ path }: Sent) => {
+  const id = Number(path.split('/').at(-1))
+  return review({ id, summary: `Summary ${id}`, history: HISTORY, history_tokens: 820_000,
+    findings: [finding({ title: `Finding ${id}` })], attempts: [attempt({ error: `Error ${id}` })] })
+})
+
+// @scenario review-pages :: History of a pull request
+test('the last review shows all reviews of the pull request and is marked', async () => {
+  await open({ id: 14, history: HISTORY })
+  expect(screen.getByRole('heading', { name: '4 reviews of this pull request' })).toBeVisible()
+  expect((await historyTexts()).map((texts) => texts.slice(0, 3))).toEqual([
+    ['Review 4', 'Not ready', '3 findings'], ['Review 3', 'Failed', 'No result'], ['Review 2', 'Not ready', '7 findings'],
+    ['Review 1', 'Ready', '1 finding'],
+  ])
+  expect(await marked()).toEqual([historyLink(4)])
+})
+
+// @scenario review-pages :: Details of the history
+test('an entry of the history shows its time and commit, and the card the tokens of all', async () => {
+  await open({ id: 14, history: HISTORY, history_tokens: 820_000 })
+  expect((await historyTexts()).map((texts) => texts.at(-1))).toEqual([
+    'Today, 10:42 · 9f31c0e', 'Yesterday, 17:20 · 9f31c0e', 'Yesterday, 14:05 · 41ab7d2', '27 Dec, 16:31 · c07e55b',
+  ])
+  expect((await history()).getByText('820K tokens in all')).toBeVisible()
+})
+
+// @scenario review-pages :: Reviews without a verdict in the history
+test('a review without a verdict shows its state in the history', async () => {
+  const states = ['waiting', 'running', 'failed', 'cancelled', 'done'] as const
+  await open({ ...nothing, id: 5, state: 'waiting', attempts: [], history: states.map((state, index) =>
+    historyEntry({ id: 5 - index, number: 5 - index, state, verdict: null, findings: null })) })
+  expect((await historyTexts()).map((texts) => texts.slice(0, 3))).toEqual([
+    ['Review 5', 'Waiting', 'No result'], ['Review 4', 'Running', 'No result'], ['Review 3', 'Failed', 'No result'],
+    ['Review 2', 'Cancelled', 'No result'], ['Review 1', 'Done', 'No result'],
+  ])
+})
+
+// @scenario review-pages :: Unknown tokens in the history
+test('the history shows no sum of unknown tokens, and 0 is a sum', async () => {
+  const { unmount } = await open({ id: 14, history: HISTORY, history_tokens: null })
+  expect(await historyLinks()).toHaveLength(4)
+  expect(screen.queryByText(/tokens in all/)).not.toBeInTheDocument()
+  unmount()
+  await open({ id: 14, history: HISTORY, history_tokens: 0 })
+  expect((await history()).getByText('0 tokens in all')).toBeVisible()
+})
+
+// @scenario review-pages :: Pull request with one review
+test('the only review of a pull request is the only one in the history', async () => {
+  await open({})
+  expect(screen.getByRole('heading', { name: '1 review of this pull request' })).toBeVisible()
+  expect((await historyTexts()).map(([name]) => name)).toEqual(['Review 1'])
+  expect(await marked()).toEqual([historyLink(1)])
+})
+
+// @scenario review-pages :: Open an earlier review
+test('an entry of the history opens its review', async () => {
+  playHistory()
+  const { user } = openPage('/reviews/14')
+  expect(await screen.findByRole('heading', { name: 'Finding 14' })).toBeVisible()
+  await user.click(historyLink(2))
+  expect(await screen.findByRole('heading', { name: 'Finding 12' })).toBeVisible()
+  expect(window.location.pathname).toBe('/reviews/12')
+  expect((await card('Attempt 1')).getByText(/Error 12$/)).toBeVisible()
+  expect(screen.queryByText(/(Finding|Error|Summary) 14/)).not.toBeInTheDocument()
+  expect(await marked()).toEqual([historyLink(2)])
+})
+
+// @scenario review-pages :: Earlier review says so
+test('an earlier review says so and leads to the last one', async () => {
+  playHistory()
+  const { user } = openPage('/reviews/12')
+  expect(await screen.findByText(EARLIER)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Open the last review' }))
+  expect(await screen.findByRole('heading', { name: 'Finding 14' })).toBeVisible()
+  expect(window.location.pathname).toBe('/reviews/14')
+  expect(await marked()).toEqual([historyLink(4)])
+})
+
+// @scenario review-pages :: Last review has no notice
+test('the last review does not say that it is an earlier one', async () => {
+  await open({ id: 14, history: HISTORY })
+  expect(await historyLinks()).toHaveLength(4)
+  expect(screen.queryByText(EARLIER)).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Open the last review' })).not.toBeInTheDocument()
+})
+
+// @scenario review-pages :: Link from before this version
+test('a saved address of a review opens this review, and "Reviews" the whole list', async () => {
+  const sent = playHistory()
+  const { user } = openPage('/reviews/12')
+  expect(await screen.findByText('Summary 12')).toBeVisible()
+  expect(sent.map(({ path }) => path)).toEqual(['/reviews/12'])
+  expect(window.location.pathname).toBe('/reviews/12')
+  await user.click(main().getByRole('link', { name: 'Reviews' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Reviews' })).toBeVisible()
+  expect(window.location.pathname + window.location.search).toBe('/reviews')
+})
+
+// @scenario review-pages :: Back to the list from an earlier review
+test.each(['an earlier review', 'the last review again'])('"Reviews" leads back to the filters from %s', async (from) => {
+  playHistory()
+  const sent = play('get', '/reviews', { total: 112, pull_requests: [reviewEntry({ review_id: 14 })] })
+  const list = '/reviews?search=tax&repository=acme%2Fcore-billing&state=done&sort=tokens&direction=asc&page=2'
+  const { user } = openPage(list)
+  await user.click(await screen.findByRole('link', { name: 'acme/core-billing #4818' }))
+  await screen.findByText('Summary 14')
+  await user.click(historyLink(2))
+  await screen.findByText('Summary 12')
+  if (from === 'the last review again') {
+    await user.click(screen.getByRole('link', { name: 'Open the last review' }))
+    await screen.findByText('Summary 14')
+  }
+  await user.click(main().getByRole('link', { name: 'Reviews' }))
+  expect(await screen.findByText('51–100 of 112')).toBeVisible()
+  expect(window.location.pathname + window.location.search).toBe(list)
+  expect(screen.getByLabelText('Repository')).toHaveValue('acme/core-billing')
+  expect(screen.getByLabelText('State of the last review')).toHaveDisplayValue('Done')
+  expect(sent.at(-1)?.query).toEqual({ search: 'tax', repository: 'acme/core-billing', state: 'done', sort: 'tokens',
+    direction: 'asc', page: '2' })
 })

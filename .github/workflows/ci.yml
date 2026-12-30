@@ -127,13 +127,14 @@ jobs:
       - run: npm --prefix apps/web ci --ignore-scripts
       - run: npm --prefix e2e ci --ignore-scripts
       - run: npm --prefix e2e exec -- playwright install --with-deps --only-shell chromium
-      # All files except screens.spec.ts: it only saves images for a comparison by eye. `sed` hides what a test typed.
+      # All files except the ones with `screens` in the name: they only save images for a comparison by eye.
+      # `sed` hides what a test typed.
       - name: Tests
         working-directory: e2e
         env:
           DEV_DATABASE_URL: '' # the embedded database
         run: |
-          npx playwright test '/(?!screens)[^/]+$' --reporter=list --trace=off 2>&1 |
+          npx playwright test '/(?!.*screens)[^/]+$' --reporter=list --trace=off 2>&1 |
             sed -uE 's/(fill\(|value=)"[^"]*"/\1"***"/g' | tee report.txt
       # Only these files: traces, error-context.md and the HTML report hold the passwords that the tests typed.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

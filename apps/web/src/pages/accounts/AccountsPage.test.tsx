@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import type { Account } from '../../api/types'
 import { account } from '../../test/answers'
 import { play, playServer, refuse, type Sent } from '../../test/play'
-import { openPage, setClock, show } from '../../test/render'
+import { openPage, passTime, setClock, show } from '../../test/render'
 import { ChangePasswordDialog } from './ChangePasswordDialog'
 
 const TWELVE = 'twelve chars'
@@ -48,6 +48,13 @@ const buttons = (login: string) => within(row(login)).getAllByRole('button').map
 const button = (login: string, name: string) => within(row(login)).getByRole('button', { name })
 const dialog = () => within(screen.getByRole('dialog'))
 const noDialog = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+const title = (name: string) => within(table()).getByRole('columnheader', { name })
+const sortBy = (name: string) => within(title(name)).getByRole('button', { name })
+const search = () => screen.getByRole('searchbox', { name: 'Search' })
+const state = () => screen.getByRole('combobox', { name: 'State' })
+/** The logins in the list, from the top. */
+const logins = () => within(table()).getAllByRole('row').slice(1)
+  .map((row) => within(row).getAllByRole('cell')[0]!.textContent.replace(' You', ''))
 const NOTHING = { create: [], block: [], unblock: [], password: [], own: [] }
 
 async function openAccounts() {
@@ -277,4 +284,71 @@ test('nothing of a changed password is kept', async () => {
   rerender(null)
   await waitFor(() => expect(client.getMutationCache().getAll()).toEqual([]))
   expect(changes.own).toHaveLength(1)
+})
+
+// @scenario management-pages :: Search an account
+test('the search finds a part of the login in any letter case', async () => {
+  all = [account({ login: 'anna' }), account({ login: 'pavel' })]
+  const user = await openAccounts()
+  expect(search()).toHaveAttribute('placeholder', 'Login')
+  await user.type(search(), 'AN')
+  await passTime(0.3)
+  expect(logins()).toEqual(['anna'])
+  expect(screen.getByRole('heading', { name: '1 account' })).toBeVisible()
+})
+
+// @scenario management-pages :: Blocked accounts
+test('"Blocked" holds only the blocked accounts', async () => {
+  const user = await openAccounts()
+  expect(within(state()).getAllByRole('option').map((option) => option.textContent))
+    .toEqual(['All states', 'Active', 'Blocked'])
+  await user.selectOptions(state(), 'Blocked')
+  expect(logins()).toEqual(['oleg'])
+  expect(screen.getByRole('heading', { name: '1 account' })).toBeVisible()
+  await user.selectOptions(state(), 'Active')
+  expect(logins()).toEqual(['anna', 'irina', 'pavel'])
+})
+
+// @scenario list-controls :: Sort the accounts
+test('"Last sign-in" shows the newest first, and who never signed in last', async () => {
+  all = [account({ login: 'boris', last_sign_in_at: null }), ...all].reverse()
+  const user = await openAccounts()
+  expect(logins()).toEqual(['anna', 'boris', 'irina', 'oleg', 'pavel'])
+  expect(title('Login')).toHaveAttribute('aria-sort', 'ascending')
+  await user.click(sortBy('Last sign-in'))
+  expect(logins()).toEqual(['pavel', 'anna', 'irina', 'oleg', 'boris'])
+  expect(title('Last sign-in')).toHaveAttribute('aria-sort', 'descending')
+  await user.click(sortBy('Last sign-in'))
+  expect(logins()).toEqual(['oleg', 'irina', 'anna', 'pavel', 'boris'])
+  await user.click(sortBy('State'))
+  expect(logins().at(-1)).toBe('oleg')
+  await user.click(sortBy('State'))
+  expect(logins()[0]).toBe('oleg')
+})
+
+// @scenario list-controls :: Pages of the repositories and accounts
+test('55 accounts stand on two pages', async () => {
+  all = Array.from({ length: 55 }, (_, index) => account({ login: `lead-${String(index + 1).padStart(2, '0')}` }))
+  const user = await openAccounts()
+  expect(logins()).toHaveLength(50)
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(logins()).toEqual(['lead-51', 'lead-52', 'lead-53', 'lead-54', 'lead-55'])
+  expect(screen.getByText('51–55 of 55')).toBeVisible()
+  expect(screen.getByRole('heading', { name: '55 accounts' })).toBeVisible()
+})
+
+// @scenario list-controls :: Nothing matches
+test('without a match the page offers to clear the search and the filter', async () => {
+  const user = await openAccounts()
+  await user.selectOptions(state(), 'Blocked')
+  await user.type(search(), 'anna')
+  await passTime(0.3)
+  expect(screen.getByRole('heading', { name: 'No accounts found' })).toBeVisible()
+  expect(screen.getByText('Nothing matches the search and the filters.')).toBeVisible()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'New account' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(logins()).toEqual(['anna', 'irina', 'oleg', 'pavel'])
+  expect(search()).toHaveValue('')
+  expect(state()).toHaveValue('')
 })

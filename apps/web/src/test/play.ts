@@ -67,7 +67,7 @@ export function playServer(login: string | null = 'anna'): void {
   play('get', '/session', { login })
   play('get', '/status', () => answers.status())
   play('get', '/queue', [])
-  play('get', '/reviews', { total: 0, reviews: [] })
+  play('get', '/reviews', { total: 0, pull_requests: [] })
   play('get', '/reviews/:id', refuse(404, 'The review does not exist'))
   play('get', '/choices', { repositories: ['acme/auth-gateway', 'acme/core-billing'], authors: ['alexey-k', 'maria-s'] })
   play('get', '/pull-requests', [])

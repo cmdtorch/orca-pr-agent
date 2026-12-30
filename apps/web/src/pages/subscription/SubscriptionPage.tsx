@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { limitsQuery, statisticsQuery, statusQuery } from '../../api/queries'
-import type { LimitWeek, LimitWindow, Statistics } from '../../api/types'
+import type { LimitWeek, LimitWindow, ReviewGroup, Statistics } from '../../api/types'
 import { Badge } from '../../ui/badge'
 import { Bar, ColumnChart } from '../../ui/chart'
 import { formatAgo, formatDay, formatPercent, formatReset, formatTokens, NONE } from '../../ui/format'
 import { LimitNotice, usedNow } from '../../ui/limit'
+import { useLocalList } from '../../ui/local-list'
 import { useNow } from '../../ui/now'
+import { Pager } from '../../ui/pager'
 import { Card, CardSkeletons, Empty, PageHead, SectionState, TableSkeleton } from '../../ui/section'
 import { Table } from '../../ui/table'
 import './subscription.css'
@@ -95,21 +97,33 @@ function usedUpText(days: string[]): string {
   return `In the weeks of ${days.slice(0, -1).join(', ')} and ${last} the limit was used up.`
 }
 
+type TokenRow = Pick<ReviewGroup, 'reviews' | 'tokens' | 'tokens_per_review'> & { name: string | null; isSum?: true }
+
+const TOKEN_SORTS = {
+  name: ({ name }: TokenRow) => name,
+  reviews: ({ reviews }: TokenRow) => reviews,
+  tokens: ({ tokens }: TokenRow) => tokens,
+  per_review: (row: TokenRow) => row.tokens_per_review,
+}
+
 function TokenTable({ statistics: { repositories, totals } }: { statistics: Statistics }) {
   const title = 'Tokens of the reviews, 7 days'
-  const rows = [
-    ...repositories.filter(({ reviews }) => reviews > 0) // the others only have an open pull request
-      .map((group) => ({ ...group, key: group.name ?? '', title: <span className="mono">{group.name ?? NONE}</span> })),
-    { ...totals, key: 'all repositories', title: <b>All</b> },
-  ]
+  const { rows, sorting, pager } = useLocalList<TokenRow>({
+    rows: repositories.filter(({ reviews }) => reviews > 0), // the others only have an open pull request
+    sorts: TOKEN_SORTS, first: { sort: 'tokens', direction: 'desc' },
+  })
   return (
     <Card flush title={title}>
-      <Table label={title} rows={rows} rowKey={({ key }) => key} columns={[
-        { title: 'Repository', cell: (row) => row.title },
-        { title: 'Reviews', number: true, cell: ({ reviews }) => reviews },
-        { title: 'Tokens', number: true, cell: ({ tokens }) => formatTokens(tokens) },
-        { title: 'Per review', number: true, cell: (row) => formatTokens(row.tokens_per_review) },
-      ]} />
+      <Table label={title} rows={rows} rowKey={({ name }) => name ?? ''} sorting={sorting}
+        sum={{ ...totals, name: 'All', isSum: true }} columns={[
+          { title: 'Repository', sort: 'name', cell: ({ name, isSum }) => (
+            isSum ? <b>{name}</b> : <span className="mono">{name ?? NONE}</span>
+          ) },
+          { title: 'Reviews', sort: 'reviews', number: true, cell: ({ reviews }) => reviews },
+          { title: 'Tokens', sort: 'tokens', number: true, cell: ({ tokens }) => formatTokens(tokens) },
+          { title: 'Per review', sort: 'per_review', number: true, cell: (row) => formatTokens(row.tokens_per_review) },
+        ]} />
+      <Pager {...pager} />
     </Card>
   )
 }

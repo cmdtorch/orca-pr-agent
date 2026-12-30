@@ -1,7 +1,7 @@
 /** What the fields of the settings are, and how a value of the server becomes a text in a field and back. */
 
 /** `expressions` and `texts` have one entry on each line: a comma can be a part of an expression. */
-export type Kind = 'number' | 'text' | 'switch' | 'effort' | 'expressions' | 'texts'
+export type Kind = 'number' | 'text' | 'switch' | 'effort' | 'model' | 'expressions' | 'texts'
 
 export interface SettingField {
   /** the name of the server */
@@ -24,19 +24,27 @@ export const COMMON_FIELDS = {
 } satisfies Record<string, SettingField>
 
 export const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
+export const MODELS: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable']
 
-/** What a field holds. A switch has true or false, every other field a text. */
-export type Entry = string | boolean
+/** The exact name of a model, after the choice "Other". It can be one of `MODELS` while somebody types. */
+export interface OtherModel {
+  other: string
+}
+
+/** What a field holds. A switch has true or false, a model outside `MODELS` its exact name, every other field a text. */
+export type Entry = string | boolean | OtherModel
 
 export function toEntry(kind: Kind, value: unknown): Entry {
   if (kind === 'switch') return value === true
   if (value === null || value === undefined) return ''
+  if (kind === 'model' && !MODELS.includes(value as string)) return { other: value as string }
   return Array.isArray(value) ? value.join('\n') : `${value as string | number}`
 }
 
 /** The value for the server. It checks nothing, because the server says what is wrong. */
 export function toValue(kind: Kind, entry: Entry): unknown {
   if (typeof entry === 'boolean') return entry
+  if (typeof entry === 'object') return entry.other.trim()
   const lines = entry.split('\n').filter((line) => line.trim())
   switch (kind) {
     case 'number': return /^-?\d+$/.test(entry.trim()) ? Number(entry) : null

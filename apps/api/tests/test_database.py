@@ -143,7 +143,9 @@ def test_an_update_keeps_the_data(first_version, add_migration, real_settings, c
         "findings": [{"severity": "major", "category": "bug", "confidence": 9, "confirmed": True, "title": "Wrong sum",
                       "text": "The tax is missing.", "file": "basket.py", "line": 12}],
         "attempts": [{"number": 1, "started_at": "2026-01-10T12:00:00Z", "finished_at": "2026-01-10T12:00:00Z",
-                      "error": None, "steps": []}]})
+                      "error": None, "steps": []}],
+        "history": [{"id": 1, "number": 1, "state": "done", "verdict": "not ready", "findings": 1, "commit": "abc123",
+                     "queued_at": "2026-01-10T12:00:00Z"}], "history_tokens": None})
 
 
 # @scenario installation :: Change of the database fails

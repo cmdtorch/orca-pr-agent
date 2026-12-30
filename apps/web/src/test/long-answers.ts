@@ -54,6 +54,11 @@ export function longAnswers() {
     reviews: 1_204, pull_requests: 1_118, open_pull_requests: 1_032, findings: 10_417, critical_findings: 1_233,
     ready_reviews: 1_001, tokens: 1_234_567_890, tokens_per_review: 12_345_678,
   }
+  const history = [
+    answers.historyEntry({ id: 2, number: 104, state: 'failed', verdict: null, findings: null }),
+    answers.historyEntry({ id: 1, number: 103, findings: 20, queued_at: '2025-12-29T10:42:03Z' }),
+    answers.historyEntry({ id: 3, number: 102, state: 'cancelled', verdict: null, findings: null }),
+  ]
   const statistics = (days: number) => {
     const empty = answers.statistics({}, days)
     return {
@@ -80,10 +85,11 @@ export function longAnswers() {
       answers.queueEntry({ id: 4 }),
       answers.queueEntry({ ...entry, id: 5, number: NUMBER + 2, state: 'failed', attempts: 3, error, finished_at: ago({ days: 3 }) }),
     ],
-    reviews: { total: 104_821, reviews: [
-      answers.reviewEntry({ ...entry, id: 1, author: login, risk: 'medium', findings: 20, tokens: 123_456_789, url: URL }),
-      answers.reviewEntry({ ...entry, id: 2, author: login, state: 'failed', verdict: null, risk: null, url: URL }),
-      answers.reviewEntry({ id: 3 }),
+    reviews: { total: 104_821, pull_requests: [
+      answers.reviewEntry({ ...entry, review_id: 1, author: login, risk: 'medium', findings: 20, findings_before: 17, reviews: 104,
+        tokens: 123_456_789, url: URL }),
+      answers.reviewEntry({ ...entry, review_id: 2, author: login, state: 'failed', verdict: null, risk: null, findings: null, url: URL }),
+      answers.reviewEntry({ review_id: 3 }),
     ] },
     'reviews/1': answers.review({
       ...entry, id: 1, author: login, url: URL, risk: 'medium', tokens: 123_456_789, duration_seconds: 7_199,
@@ -92,11 +98,11 @@ export function longAnswers() {
         answers.finding({ title, text: `${error}\n\n${expression}`, file: path, line: 104_821, category: 'spec', confirmed: false }),
         answers.finding({ severity: 'major', category: 'api' }),
       ],
-      attempts: [answers.attempt({ error }), answers.attempt({ number: 2 })],
+      attempts: [answers.attempt({ error }), answers.attempt({ number: 2 })], history, history_tokens: 1_234_567_890,
     }),
     'reviews/2': answers.review({
       ...entry, id: 2, author: login, url: URL, state: 'failed', verdict: null, risk: null, summary: null, error,
-      attempts: [failed, { ...failed, number: 2 }, { ...failed, number: 3 }],
+      attempts: [failed, { ...failed, number: 2 }, { ...failed, number: 3 }], history, history_tokens: 1_234_567_890,
     }),
     choices: { repositories: [repository, OTHER], authors: [login, 'alexey-k'] },
     'pull-requests': [

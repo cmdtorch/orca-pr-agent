@@ -95,6 +95,7 @@ def test_entries_of_the_same_time_have_a_stable_order(client, add):
     for number in range(4):
         add(f"entry {number}")
     assert texts(client) == (["entry 3", "entry 2", "entry 1", "entry 0"], 4)
+    assert texts(client, direction="asc") == (["entry 0", "entry 1", "entry 2", "entry 3"], 4)
 
 
 def test_filter_the_log(client, add, repositories, clock):
@@ -116,9 +117,53 @@ def test_filter_the_log(client, add, repositories, clock):
     assert read(client, repository="acme/unknown") == {"total": 0, "entries": []}
 
 
+# @scenario review-records :: Part of the text
+def test_part_of_the_text(client, add, clock):
+    add("Event refused: wrong signature", problem=True)
+    add("The review started")
+    add("SIGNATURES are checked again")
+    clock.time += timedelta(days=1)
+    add("The Signature of an event was read")
+    assert texts(client, search="SIGNATURE") == (
+        ["The Signature of an event was read", "SIGNATURES are checked again", "Event refused: wrong signature"], 3)
+    assert texts(client, search="signature", only_problems=True) == (["Event refused: wrong signature"], 1)
+    assert texts(client, search="signature", to="2026-01-10", direction="asc") == (
+        ["Event refused: wrong signature", "SIGNATURES are checked again"], 2)
+    assert texts(client, search="") == texts(client)
+    assert texts(client, search="unknown") == ([], 0)
+
+
+def test_the_total_of_a_search_counts_all_pages(client, session, clock):
+    session.add_all(LogEntry(at=clock() - timedelta(minutes=age), text=f"{'odd' if age % 2 else 'even'} {age}")
+                    for age in range(210))
+    session.commit()
+    assert texts(client, search="ODD", page=2) == ([f"odd {age}" for age in range(201, 210, 2)], 105)
+
+
+@pytest.mark.parametrize("search, text, other", [
+    ("100%", "used 100% of the limit", "used 100 of the limit"), ("skip_titles", "skip_titles was set", "skip titles"),
+    ("a\\b", "the path a\\b", "the path ab")])
+def test_signs_with_a_meaning_in_a_search_of_the_log(client, add, search, text, other):
+    add(text)
+    add(other)
+    assert texts(client, search=search) == ([text], 1)
+
+
+# @scenario review-records :: Oldest entries first
+def test_oldest_entries_first(client, session, clock):
+    session.add_all(LogEntry(at=clock() - timedelta(minutes=age), text=f"entry {age}", problem=age < 120)
+                    for age in range(130))
+    session.commit()
+    assert texts(client, direction="asc") == ([f"entry {age}" for age in range(129, 29, -1)], 130)
+    assert texts(client, direction="asc", page=2) == ([f"entry {age}" for age in range(29, -1, -1)], 130)
+    assert texts(client, direction="asc", only_problems=True) == ([f"entry {age}" for age in range(119, 19, -1)], 120)
+    assert texts(client, direction="desc") == texts(client)
+
+
 @pytest.mark.parametrize("query, field", [
     ({"page": 0}, "page"), ({"only_problems": "perhaps"}, "only_problems"), ({"from": "yesterday"}, "from"),
-    ({"from": "2026-01-11", "to": "2026-01-10"}, "from"), ({"repository": "\0"}, "repository")])
+    ({"from": "2026-01-11", "to": "2026-01-10"}, "from"), ({"repository": "\0"}, "repository"),
+    ({"direction": "up"}, "direction"), ({"search": "a\0"}, "search"), ({"search": "x" * 201}, "search")])
 def test_a_wrong_filter_of_the_log(client, query, field):
     answer = client.get(LOG, params=query)
     assert (answer.status_code, answer.json()["error"]["field"]) == (422, field)

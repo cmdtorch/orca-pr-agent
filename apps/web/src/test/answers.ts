@@ -1,7 +1,7 @@
 /** Answers of the played server. Each function gives a complete answer, and takes the fields that matter in a test. */
 import type {
-  Account, Attempt, Finding, Limits, LogEntry, OpenPullRequest, QueueEntry, Repository, Review, ReviewEntry, ReviewGroup,
-  Setting, Settings, Statistics, Status,
+  Account, Attempt, Finding, HistoryEntry, Limits, LogEntry, OpenPullRequest, QueueEntry, Repository, Review, ReviewEntry,
+  ReviewGroup, Setting, Settings, Statistics, Status,
 } from '../api/types'
 
 /** The time of the tests: the one of the screens, Tuesday 29 December 2026, 12:04 UTC. */
@@ -22,6 +22,7 @@ export const status = (fields: Partial<Status> = {}): Status => ({
   ...fields,
 })
 
+/** A waiting review. */
 export const queueEntry = (fields: Partial<QueueEntry> = {}): QueueEntry => ({
   id: 7,
   repository: 'acme/core-billing',
@@ -40,8 +41,19 @@ export const queueEntry = (fields: Partial<QueueEntry> = {}): QueueEntry => ({
   ...fields,
 })
 
+/** A failed review in the queue. */
+export const failedEntry = (fields: Partial<QueueEntry> = {}): QueueEntry => queueEntry({
+  state: 'failed',
+  attempts: 3,
+  queued_at: ago({ hours: 2 }),
+  finished_at: ago({ hours: 1 }),
+  error: 'The model did not answer',
+  ...fields,
+})
+
+/** A pull request in the list of reviews. It has one review. */
 export const reviewEntry = (fields: Partial<ReviewEntry> = {}): ReviewEntry => ({
-  id: 7,
+  review_id: 7,
   repository: 'acme/core-billing',
   number: 4818,
   title: 'fix: round tax to two digits',
@@ -51,8 +63,21 @@ export const reviewEntry = (fields: Partial<ReviewEntry> = {}): ReviewEntry => (
   verdict: 'not ready',
   risk: 'medium',
   findings: 0,
+  findings_before: null,
+  reviews: 1,
   tokens: 212_000,
   url: 'https://github.com/acme/core-billing/pull/4818#pullrequestreview-1',
+  ...fields,
+})
+
+export const historyEntry = (fields: Partial<HistoryEntry> = {}): HistoryEntry => ({
+  id: 7,
+  number: 1,
+  state: 'done',
+  verdict: 'not ready',
+  findings: 0,
+  commit: '9f31c0e4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6',
+  queued_at: '2026-12-29T10:42:03Z',
   ...fields,
 })
 
@@ -82,12 +107,22 @@ export const finding = (fields: Partial<Finding> = {}): Finding => ({
   ...fields,
 })
 
+/** Without a `history` it is the only review of its pull request. */
 export const review = (fields: Partial<Review> = {}): Review => {
-  return {
-    ...reviewEntry(),
+  const answer = {
+    id: 7,
+    repository: 'acme/core-billing',
+    number: 4818,
+    title: 'fix: round tax to two digits',
+    author: 'alexey-k',
     commit: '9f31c0e4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6',
+    url: 'https://github.com/acme/core-billing/pull/4818#pullrequestreview-1',
+    state: 'done',
+    queued_at: '2026-12-29T10:42:03Z',
     finished_at: '2026-12-29T10:48:10Z',
     published_at: '2026-12-29T10:48:10Z',
+    verdict: 'not ready',
+    risk: 'medium',
     summary: 'The change rounds the tax of each invoice line.',
     model: 'opus',
     duration_seconds: 365,
@@ -95,9 +130,16 @@ export const review = (fields: Partial<Review> = {}): Review => {
     note: null,
     cancelled_by: null,
     cancel_reason: null,
+    tokens: 212_000,
     findings: [],
     attempts: [attempt()],
     ...fields,
+  } satisfies Partial<Review>
+  const { id, state, verdict, findings, commit, queued_at, tokens } = answer
+  return {
+    history: [historyEntry({ id, state, verdict, findings: verdict && findings.length, commit, queued_at })],
+    history_tokens: tokens,
+    ...answer,
   }
 }
 

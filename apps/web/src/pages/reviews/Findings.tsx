@@ -22,7 +22,7 @@ function FindingCard({ finding }: { finding: Finding }) {
   const { severity, category, confidence, confirmed, title, text, file, line } = finding
   return (
     <Card className="review-part">
-      <div className="between">
+      <div className="between review-marks">
         <div className="row">
           <Badge tone={SEVERITIES[severity]}>{capitalize(severity)}</Badge>
           <Badge>{CATEGORIES[category] ?? capitalize(category)}</Badge>
