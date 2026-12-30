@@ -29,7 +29,7 @@ sign-in shows the text of the server on the page. All texts of the interface are
 
 ### Requirement: Every section needs a session
 The interface SHALL show the sign-in page in place of a section when there is no valid session. After the sign-in it
-opens the page that was wanted.
+opens the page that was wanted. The guide for developers (`developer-guide`) is not a section: everybody can open it.
 
 #### Scenario: Link without a session
 - **WHEN** somebody without a session opens the address of one review and then signs in

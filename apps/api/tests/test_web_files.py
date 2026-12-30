@@ -11,7 +11,8 @@ NO_SESSION = {"error": {"text": "Sign in first", "field": None}}
 NOT_FOUND = {"error": {"text": "Not Found", "field": None}}
 POLICY = "default-src 'self'; frame-ancestors 'none'"
 PAGES = ["/", "/queue", "/reviews", "/reviews/7", "/pull-requests", "/repositories/owner/name", "/subscription", "/log",
-         "/settings", "/accounts", "/sign-in", "/missing", "/apiary", "/reviews/7?from=2026-01-01"]
+         "/settings", "/accounts", "/sign-in", "/guide", "/guide/findings", "/missing", "/apiary",
+         "/reviews/7?from=2026-01-01"]
 
 
 @pytest.fixture
@@ -75,6 +76,16 @@ def test_the_built_files_stay_in_the_browser(visitor):
     assert re.match("(text|application)/javascript", answer.headers["content-type"])
     assert answer.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert answer.headers["content-security-policy"] == POLICY
+
+
+# @scenario developer-guide :: Chapter of a film
+def test_a_browser_gets_a_part_of_a_film(visitor, files):
+    """Without this a browser cannot go to a chapter of a film."""
+    (files / "assets" / "film-abc.mp4").write_bytes(bytes(range(200)))
+    answer = visitor.get("/assets/film-abc.mp4", headers={"Range": "bytes=100-149"})
+    assert (answer.status_code, answer.content) == (206, bytes(range(100, 150)))
+    assert answer.headers["content-range"] == "bytes 100-149/200"
+    assert answer.headers["content-type"] == "video/mp4"
 
 
 @pytest.mark.parametrize("path", ["/", "/assets/index-abc.js"])

@@ -3,6 +3,12 @@ import { useState } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration, type RouteObject } from 'react-router'
 import { sessionQuery } from '../api/queries'
 import { AccountsPage } from '../pages/accounts/AccountsPage'
+import { Guide } from '../pages/guide/Guide'
+import { GuideSettings } from '../pages/guide/GuideSettings'
+import { Help } from '../pages/guide/Help'
+import { HowItWorks } from '../pages/guide/HowItWorks'
+import { SetUp } from '../pages/guide/SetUp'
+import { WorkWithFindings } from '../pages/guide/WorkWithFindings'
 import { LogPage } from '../pages/log/LogPage'
 import { OverviewPage } from '../pages/overview/OverviewPage'
 import { PullRequestsPage } from '../pages/pull-requests/PullRequestsPage'
@@ -22,6 +28,18 @@ import { Shell } from './shell'
 
 const ROUTES: RouteObject[] = [
   { path: '/sign-in', element: <SignIn /> },
+  {
+    path: '/guide', // for everybody, without a session
+    element: <Guide />,
+    children: [
+      { index: true, element: <HowItWorks /> },
+      { path: 'findings', element: <WorkWithFindings /> },
+      { path: 'setup', element: <SetUp /> },
+      { path: 'settings', element: <GuideSettings /> },
+      { path: 'help', element: <Help /> },
+      { path: '*', element: <Navigate to="/guide" replace /> },
+    ],
+  },
   {
     element: <SignedIn />,
     children: [{

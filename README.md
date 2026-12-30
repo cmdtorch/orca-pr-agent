@@ -7,17 +7,21 @@ GitHub tells the server about new pull requests and commits. A queue starts the 
 events missed. Team leads sign in to see the queue, the reviews and the statistics, and to change the settings. The
 server gives out the web interface for this, and it offers everything as an [API](#the-api) too.
 
+Developers whose repository the bot reviews: open `/guide` on the server of the bot. It is a short guide with films, and
+it needs no account. All details are in [the guide for developers](docs/for-developers.md).
+
 ## What is here
 
 | Path | What it is |
 |---|---|
 | `apps/api/` | The server: the API, the review worker and the scheduler |
-| `apps/web/` | The web interface: the pages for the team leads |
+| `apps/web/` | The web interface: the pages for the team leads, and the guide for developers at `/guide` |
 | `auto-review/prbot.py`, `auto-review/bridge.py` | The reviewer, and its connection to the server |
 | `auto-review/config.json` | Common settings |
 | `auto-review/config.local.example.json` | Template of the settings of one server |
 | `auto-review/INSTRUCTIONS.md`, `RE-REVIEW.md`, `CHECKLIST.md` | Review rules, the same for every project |
 | `auto-review/projects/EXAMPLE.md` | Template of extra review rules of one project (optional) |
+| `docs/for-developers.md` | The guide for the developers whose repository the bot reviews |
 | `deploy/` | The containers: `Dockerfile`, `compose.yaml` and `.env.example` |
 | `tests/`, `apps/api/tests/` | Tests of the reviewer and of the server |
 | `e2e/` | Tests of the whole product in a browser |
