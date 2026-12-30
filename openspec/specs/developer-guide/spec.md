@@ -9,7 +9,7 @@ repository, how to change the settings and what to do when something is wrong.
 
 ### Requirement: Everybody can open the guide
 The interface SHALL show the guide at `/guide` without a session. The guide holds no data of the product and sends no
-request to the API. All other pages still need a session.
+request to the API. All other pages still need a session. The sign-in page has a link to the guide.
 
 #### Scenario: Guide without a session
 - **WHEN** somebody without a session opens the address of any section of the guide
@@ -18,6 +18,10 @@ request to the API. All other pages still need a session.
 #### Scenario: Guide stays apart from the sections
 - **WHEN** somebody without a session opens a section for team leads
 - **THEN** the sign-in page shows
+
+#### Scenario: Way from the sign-in page
+- **WHEN** a developer without an account presses "Read the guide" on the sign-in page
+- **THEN** the first section of the guide shows
 
 ### Requirement: The guide has five sections
 The guide SHALL have the sections "How it works", "Work with findings", "Set up your repository", "Settings" and

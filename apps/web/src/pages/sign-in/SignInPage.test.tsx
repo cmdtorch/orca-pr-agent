@@ -1,5 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { noAnswer, play, playServer, refuse } from '../../test/play'
 import { openPage, setClock } from '../../test/render'
 
@@ -33,6 +33,18 @@ test.each(['/', '/sign-in'])('a correct password opens the overview, from %s', a
   expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument()
   expect(window.location.pathname).toBe('/')
   expect(sent).toEqual([{ path: '/session', query: {}, body: { login: 'anna', password: 'twelve chars' } }])
+})
+
+// @scenario developer-guide :: Way from the sign-in page
+test.each(['/', '/sign-in'])('a developer without an account finds the guide, from %s', async (address) => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue() // jsdom plays no film
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const user = await openSignIn(address)
+  await user.click(screen.getByRole('link', { name: 'Read the guide' }))
+  expect(screen.getByRole('heading', { name: 'How the review bot works' })).toBeVisible()
+  expect(window.location.pathname).toBe('/guide')
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 // @scenario web-app :: Wrong password on the page
