@@ -75,16 +75,20 @@ The section "Set up your repository" SHALL show a checklist and an example of `A
 - **THEN** the button shows "Select and copy"
 
 ### Requirement: The guide makes the file with the settings
-The section "Settings" SHALL make a `.pr-review.json` that holds only the values that differ from the usual ones. A list
-in it keeps all usual values, because it replaces the usual list.
+The section "Settings" SHALL make a `.pr-review.json` that holds only the values that the developer chose. A list in it
+keeps the usual values of the product, because it replaces the usual list.
 
 #### Scenario: Usual settings need no file
-- **WHEN** a developer has changed no value
+- **WHEN** a developer has chosen no value
 - **THEN** the page shows "You use the usual settings. You need no file." and nothing can be copied
 
 #### Scenario: File with the chosen settings
 - **WHEN** a developer chooses German and leaves out `src/generated/`
 - **THEN** the file holds the language, and `diff_ignore` with the usual files and `src/generated/*`, and nothing else
+
+#### Scenario: Team leads changed a usual value
+- **WHEN** the team leads chose Russian for all repositories and a developer chooses English
+- **THEN** the file holds English
 
 ### Requirement: The guide answers a problem
 The section "Something is wrong?" SHALL list the signs of a problem and give one action for each of them.
