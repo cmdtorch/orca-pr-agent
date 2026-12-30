@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { signIn } from '../../api/actions'
 import { Brand } from '../../app/brand'
 import { setSession } from '../../app/session'
@@ -40,6 +41,7 @@ export function SignInPage() {
         {form.problem && <p className="problem" role="alert">{form.problem}</p>}
         <Button type="submit" tone="primary" disabled={form.isRunning}>Sign in</Button>
         <p className="small muted">Another team lead can set a new password for you.</p>
+        <p className="small muted">Does the bot review your code? <Link to="/guide">Read the guide</Link></p>
       </form>
     </main>
   )
