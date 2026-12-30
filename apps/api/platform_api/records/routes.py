@@ -278,7 +278,8 @@ def list_reviews(session: DbSession, period: InPeriod, repository: Name = None, 
         return (query.join(last, sa.and_(last.c.id == Review.id, last.c.place == 1))
                 .join(Review.pull_request).join(PullRequest.repository).where(*conditions))
 
-    has_verdict = sa.or_(Review.ready.is_not(None), Review.note.is_not(None))  # of its own, or an earlier one holds
+    # Of its own, or an earlier one holds: a merge of the base branch has the `url` of that review, a dry run has none.
+    has_verdict = sa.or_(Review.ready.is_not(None), sa.and_(Review.note.is_not(None), Review.url.is_not(None)))
     judged = _newest_first(Review.ready, Review.risk).where(Review.ready.is_not(None))
     valid, before = judged.subquery("valid"), judged.subquery("before")
     findings, findings_before = _findings_of(valid.c.id), _findings_of(before.c.id)
