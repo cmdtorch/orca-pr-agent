@@ -9,7 +9,8 @@ from platform_api.db.models import Attempt, Finding, PullRequest, Repository, Re
 WAITING, RUNNING, DONE, FAILED, CANCELLED = ReviewState
 SHOP, OTHER = "acme/shop", "acme/other"
 REVIEWS = "/api/v1/reviews"
-MERGED_IN = "Only the base branch was merged in"
+MERGED_IN = {"note": "Only the base branch was merged in", "url": "https://github.com/acme/shop/pull/1#review-1"}
+DRY_RUN = "Dry run: nothing was sent to GitHub"  # without a `url`
 
 
 class Rows:
@@ -27,13 +28,15 @@ class Rows:
         self.session.commit()
         return pull
 
-    def review(self, pull, findings=None, tokens=(), state=DONE, risk="high", at=None, commit="a", note=None):
+    def review(self, pull, findings=None, tokens=(), state=DONE, risk="high", at=None, commit="a", note=None,
+               url=None):
         """With a number of `findings` it has a verdict: "ready" without one, else "not ready". `tokens`: one number for
         each attempt."""
         self.clock.advance(minutes=1)
         judged = findings is not None
         review = Review(pull_request=pull, head_sha=commit, state=state, queued_at=at or self.clock(), note=note,
-                        ready=findings == 0 if judged else None, risk=risk if judged else None)
+                        url=url, ready=findings == 0 if judged else None,
+                        risk=risk if judged else None)
         self.session.add(review)
         self.session.flush()
         self.session.add_all(Finding(review_id=review.id, severity="minor", category="bug", confidence=9,
@@ -123,7 +126,7 @@ def test_only_the_base_branch_was_merged_in(client, rows):
     pull = rows.pull()
     rows.review(pull, findings=2, risk="high")
     rows.review(pull, findings=0, risk="low")
-    last = rows.review(pull, note=MERGED_IN)
+    last = rows.review(pull, **MERGED_IN)
     entry = only_entry(client)
     assert (entry["review_id"], entry["state"], entry["verdict"], entry["risk"]) == (last.id, "done", "ready", "low")
     assert (entry["findings"], entry["findings_before"], entry["reviews"]) == (0, 2, 3)
@@ -133,18 +136,28 @@ def test_the_base_branch_was_merged_in_twice_after_a_failed_review(client, rows)
     pull = rows.pull()
     rows.review(pull, findings=4, risk="low")
     rows.review(pull, state=FAILED)
-    rows.review(pull, note=MERGED_IN)
-    rows.review(pull, note=MERGED_IN)
+    rows.review(pull, **MERGED_IN)
+    rows.review(pull, **MERGED_IN)
     entry = only_entry(client)
     assert (entry["verdict"], entry["risk"], entry["findings"], entry["findings_before"]) == (
         "not ready", "low", 4, None)
 
 
 def test_a_note_without_an_earlier_verdict(client, rows):
-    rows.review(rows.pull(), note="Dry run: nothing was sent to GitHub")
+    rows.review(rows.pull(), note=DRY_RUN)
     entry = only_entry(client)
     assert (entry["state"], entry["verdict"], entry["risk"], entry["findings"], entry["findings_before"]) == (
         "done", None, None, None, None)
+
+
+def test_a_dry_run_does_not_show_the_verdict_of_an_earlier_review(client, rows):
+    pull = rows.pull()
+    rows.review(pull, findings=2)
+    rows.review(pull, findings=0, risk="low")
+    last = rows.review(pull, note=DRY_RUN, commit="b")
+    entry = only_entry(client)
+    assert (entry["review_id"], entry["state"], entry["verdict"], entry["risk"]) == (last.id, "done", None, None)
+    assert (entry["findings"], entry["findings_before"], entry["reviews"]) == (None, 0, 3)
 
 
 # @scenario review-records :: Unknown tokens in the sum
@@ -392,7 +405,7 @@ def test_the_history_leaves_out_other_pull_requests(client, rows):
 def test_a_history_without_tokens_and_with_a_merge_of_the_base_branch(client, rows):
     pull = rows.pull()
     rows.review(pull, findings=1)
-    last = rows.review(pull, note=MERGED_IN)
+    last = rows.review(pull, **MERGED_IN)
     found, tokens = history(client, last)
     assert [(review["state"], review["verdict"], review["findings"]) for review in found] == [
         ("done", None, None), ("done", "not ready", 1)]
