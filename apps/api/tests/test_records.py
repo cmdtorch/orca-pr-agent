@@ -1,7 +1,8 @@
-"""What a team lead reads about reviews: one review in full, the list, and the open pull requests. Where the way of the
-data matters, the worker writes it with the stub of the reviewer; the other tests make their rows with the queue."""
+"""What a team lead reads about reviews: one review in full, the list, and the open pull requests. More tests of the
+list are in `test_reviewed_list.py`. Where the way of the data matters, the worker writes it with the stub of the
+reviewer; the other tests make their rows with the queue."""
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -45,10 +46,10 @@ def read(client, review):
 
 
 def listed(client, **query):
-    """The list as (the ids, the total)."""
+    """The list as (the ids of the last reviews, the total)."""
     answer = client.get(REVIEWS, params=query)
     assert answer.status_code == 200, answer.text
-    return [review["id"] for review in answer.json()["reviews"]], answer.json()["total"]
+    return [entry["review_id"] for entry in answer.json()["pull_requests"]], answer.json()["total"]
 
 
 def finding(severity, line, confirmed=True):
@@ -91,7 +92,9 @@ def test_a_finished_review(client, queue, reviewer, start_worker, clock):  # noq
         "cancel_reason": None, "tokens": None, "findings": findings,
         "attempts": [{"number": 1, "started_at": started, "finished_at": started, "error": None, "steps": [
             {"name": name, "at": started}
-            for name in ("code ready", "reviewer asked", "reviewer answered", "published")]}]}
+            for name in ("code ready", "reviewer asked", "reviewer answered", "published")]}],
+        "history": [{"id": review.id, "number": 1, "state": "done", "verdict": "not ready", "findings": 3,
+                     "commit": "a", "queued_at": NOON}], "history_tokens": None}
 
 
 def test_a_ready_review(client, queue):  # noqa: F811
@@ -215,30 +218,6 @@ def test_the_steps_of_a_second_attempt(client, queue, reviewer, start_worker, cl
 # The list
 
 
-@pytest.fixture
-def sixty(session, clock):
-    """60 reviews, one a minute: the even numbers of `acme/shop` and the odd ones of `acme/other`. The ids fall, so that
-    only the time gives the order. It gives the ids, the newest first."""
-    repositories = [Repository(name=name, installed_at=clock()) for name in (SHOP, OTHER)]
-    reviews = [Review(
-        head_sha="a", state=CANCELLED, queued_at=clock() + timedelta(minutes=number),
-        pull_request=PullRequest(repository=repositories[number % 2], number=number + 1, title="Change", author="ben",
-                                 head_sha="a", opened_at=clock())) for number in range(60)]
-    for review in reversed(reviews):
-        session.add(review)
-        session.flush()
-    session.commit()
-    return [review.id for review in reversed(reviews)]
-
-
-# @scenario review-records :: Second page
-def test_the_pages(client, sixty):
-    assert listed(client) == (sixty[:50], 60)
-    assert listed(client, page=2) == (sixty[50:], 60)
-    for page in (3, 2 ** 31, 2 ** 80):
-        assert listed(client, page=page) == ([], 60)
-
-
 def test_reviews_of_the_same_time_have_a_stable_order(client, queue):  # noqa: F811
     ids = [queue.waiting(number).id for number in range(1, 5)]
     assert listed(client) == (ids[::-1], 4)
@@ -250,20 +229,13 @@ def test_an_entry_of_the_list(client, queue, session):  # noqa: F811
     session.commit()
     waiting = queue.waiting(2, OTHER)
     answer = client.get(REVIEWS)
-    assert result(answer) == (200, {"total": 2, "reviews": [
-        {"id": waiting.id, "repository": OTHER, "number": 2, "title": "Change 2", "author": "ben", "queued_at": NOON,
-         "state": "waiting", "verdict": None, "risk": None, "findings": 0, "tokens": None,
-         "url": f"https://github.com/{OTHER}/pull/2"},
-        {"id": done.id, "repository": SHOP, "number": 1, "title": "Change 1", "author": "ben", "queued_at": NOON,
-         "state": "done", "verdict": "not ready", "risk": "low", "findings": 3, "tokens": None,
-         "url": done.url}]})
-
-
-# @scenario review-records :: Filter by repository
-def test_filter_by_repository(client, sixty):
-    answer = client.get(REVIEWS, params={"repository": SHOP}).json()
-    assert ({review["repository"] for review in answer["reviews"]}, answer["total"]) == ({SHOP}, 30)
-    assert [review["id"] for review in answer["reviews"]] == sixty[1::2]
+    assert result(answer) == (200, {"total": 2, "pull_requests": [
+        {"review_id": waiting.id, "repository": OTHER, "number": 2, "title": "Change 2", "author": "ben",
+         "queued_at": NOON, "state": "waiting", "verdict": None, "risk": None, "findings": None,
+         "findings_before": None, "reviews": 1, "tokens": None, "url": f"https://github.com/{OTHER}/pull/2"},
+        {"review_id": done.id, "repository": SHOP, "number": 1, "title": "Change 1", "author": "ben",
+         "queued_at": NOON, "state": "done", "verdict": "not ready", "risk": "low", "findings": 3,
+         "findings_before": None, "reviews": 1, "tokens": None, "url": done.url}]})
 
 
 def test_filter_by_author_and_state(client, queue, session):  # noqa: F811
@@ -294,12 +266,6 @@ def test_filter_by_period(client, queue, clock):  # noqa: F811
     assert listed(client, **{"from": "2026-01-10"}) == ([fourth, third], 2)
     assert listed(client, to="2026-01-08") == ([first], 1)
     assert listed(client, **{"from": "0001-01-01", "to": "9999-12-31"}) == (ids[::-1], 4)
-
-
-# @scenario review-records :: Nothing found
-def test_nothing_found(client, sixty):
-    for query in ({"repository": "acme/unknown"}, {"author": "nobody"}, {"state": "running"}, {"from": "2027-01-01"}):
-        assert result(client.get(REVIEWS, params=query)) == (200, {"total": 0, "reviews": []})
 
 
 @pytest.mark.parametrize("query, field", [
@@ -351,7 +317,7 @@ def test_the_tokens_of_a_review_and_of_the_list(client, queue, attempts):  # noq
         attempts(review, *tokens)
         expected[review.id] = total
         assert read(client, review)["tokens"] == total
-    assert {review["id"]: review["tokens"] for review in client.get(REVIEWS).json()["reviews"]} == expected
+    assert {entry["review_id"]: entry["tokens"] for entry in client.get(REVIEWS).json()["pull_requests"]} == expected
 
 
 def test_the_tokens_that_the_worker_saved(client, queue, reviewer, start_worker, clock):  # noqa: F811

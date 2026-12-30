@@ -12,7 +12,7 @@ const SETTINGS: readonly SettingField[] = [
   COMMON_FIELDS.max_findings,
   { name: 'min_confidence', label: 'Smallest confidence', hint: '0 to 10', kind: 'number' },
   COMMON_FIELDS.language,
-  { name: 'model', label: 'Model', kind: 'text' },
+  { name: 'model', label: 'Model', kind: 'model' },
   { name: 'effort', label: 'Effort', kind: 'effort' },
   COMMON_FIELDS.skip_titles,
 ]

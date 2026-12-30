@@ -1,6 +1,6 @@
-/** All tests that put a review into the queue. The queue is one for all repositories: the order, the number of waiting
- *  reviews and a used-up limit reach every test. So these tests are in one file, where one runs after the other, and each
- *  one leaves the queue empty. */
+/** The tests of the queue. The queue is one for all repositories: the order, the number of waiting reviews and a used-up
+ *  limit reach every test. So each test waits for its turn (`queueTurn`), also after `lists.spec.ts`, and leaves the queue
+ *  empty. */
 import type { Page } from '@playwright/test'
 import {
   Api, expect, hold, isReached, later, morningIn, release, resetText, test as base, type Limits, type Repository,
@@ -8,9 +8,7 @@ import {
 
 const test = base.extend<{ emptyQueue: void; useUp: (limits: Partial<Limits>) => Promise<void> }>({
   /** Goes before and after `newRepository`, which ends the reviews of the test. */
-  emptyQueue: [async ({ admin, newRepository: _ }, use) => {
-    release('start')
-    release('asked')
+  emptyQueue: [async ({ queueTurn: _turn, admin, newRepository: _ }, use) => {
     const { running, waiting, hold: limit } = await admin.status()
     expect({ running, waiting, limit }, 'the queue before the test').toEqual({ running: 0, waiting: 0, limit: null })
     await use()

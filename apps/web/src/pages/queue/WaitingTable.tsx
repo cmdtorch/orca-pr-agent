@@ -4,6 +4,8 @@ import type { Hold, QueueEntry } from '../../api/types'
 import { Badge } from '../../ui/badge'
 import { ActionButton, Button } from '../../ui/button'
 import { formatAgo, formatClock, formatReset } from '../../ui/format'
+import { useLocalList } from '../../ui/local-list'
+import { Pager } from '../../ui/pager'
 import { PullRequestName } from '../../ui/pull-request'
 import { Card } from '../../ui/section'
 import { Table } from '../../ui/table'
@@ -21,10 +23,11 @@ interface Props {
 }
 
 export function WaitingTable({ reviews, running, hold, now, refresh, onCancel }: Props) {
+  const list = useLocalList({ rows: reviews })
   const busy = new Set(running.map((review) => review.repository))
   return (
     <Card flush title="Waiting" aside="In the order in which they start">
-      <Table label="Waiting" rows={reviews} rowKey={(review) => review.id} columns={[
+      <Table label="Waiting" rows={list.rows} rowKey={(review) => review.id} columns={[
         { title: 'Place', cell: (review) => <span className="mono">{reviews.indexOf(review) + 1}</span> },
         { title: 'Pull request', cell: (review) => <PullRequestName {...review} to={`/reviews/${review.id}`} /> },
         {
@@ -49,6 +52,7 @@ export function WaitingTable({ reviews, running, hold, now, refresh, onCancel }:
           ),
         },
       ]} />
+      <Pager {...list.pager} />
     </Card>
   )
 }

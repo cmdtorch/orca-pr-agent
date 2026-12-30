@@ -4,7 +4,7 @@ import { expect, test as base, type Page } from '@playwright/test'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { QueueEntry, Status } from '../apps/web/src/api/types'
+import type { QueueEntry, Review, Status } from '../apps/web/src/api/types'
 
 const ADMIN = 'e2e' // `--account` of playwright.config.ts
 const WEBHOOK_SECRET = 'development' // the one of dev.py
@@ -50,13 +50,30 @@ export interface Lead { login: string; password: string }
 interface Window { used_percent: number; resets_at: string }
 export interface Limits { five_hour: Window | null; week: Window | null }
 
+interface Finding {
+  severity: string; category: string; confidence: number; confirmed: boolean
+  title: string; text: string; file: string; line: number
+}
+
 interface Pull {
   title?: string
+  author?: string
+  /** The present commit. Without it the pull request keeps the one it has. */
+  head?: string
   /** The last reviewed commit. With another one than the present commit, the pull request has a quiet time. */
   reviewed?: string
   failures?: { code: string; text: string; at: 'start' | 'asked' }[]
   reports?: { tokens: number | null; limits: Limits | null }[]
+  /** What the reviewer publishes. Without it: ready, a low risk and no findings. */
+  review?: { verdict?: 'ready' | 'not ready'; risk?: string; findings?: Finding[] }
 }
+
+export const newCommit = () => randomBytes(20).toString('hex')
+
+export const findings = (count: number): Finding[] => Array.from({ length: count }, (_, index) => ({
+  severity: 'major', category: 'bug', confidence: 9, confirmed: true, title: `Problem ${index + 1}`,
+  text: 'The sum is wrong.', file: 'src/tax/round.ts', line: index + 1,
+}))
 
 const inFolder = (...names: string[]) => join(process.env.E2E_REVIEWER_FOLDER!, ...names)
 
@@ -119,7 +136,7 @@ export class Repository {
   set(number: number, { title = `Change ${number}`, ...pull }: Pull = {}): string {
     const file = inFolder('pulls', this.name.replace('/', '__'), `${number}.json`)
     const known = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { head: string } : undefined
-    const head = known?.head ?? randomBytes(20).toString('hex')
+    const head = pull.head ?? known?.head ?? newCommit()
     write(file, {
       number, title, author: 'ben', head, draft: false, state: 'OPEN',
       url: `https://github.com/${this.name}/pull/${number}`,
@@ -142,6 +159,26 @@ export class Repository {
     return entry!
   }
 
+  /** The team lead `e2e` asks for a review of a pull request, which is set first. Gives the id of the review. */
+  async request(number: number, pull: Pull = {}): Promise<number> {
+    this.set(number, pull)
+    return (await this.api.ask<QueueEntry>('POST', '/reviews', { repository: this.name, number })).id
+  }
+
+  /** `request`, and waits for the end of the review. The next attempt after a failed one starts without its pause. */
+  async review(number: number, pull: Pull = {}): Promise<Review> {
+    const id = await this.request(number, pull)
+    let review: Review | undefined
+    await expect.poll(async () => {
+      review = await this.api.ask<Review>('GET', `/reviews/${id}`)
+      if (review.state === 'waiting' && review.attempts.length > 0) {
+        await this.api.send('POST', `/reviews/${id}/move-to-front`) // refused when it runs again already
+      }
+      return review.state
+    }, { message: `the review of #${number} has ended`, timeout: 30_000 }).toMatch(/^(done|failed)$/)
+    return review!
+  }
+
   /** Opens a pull request whose review does not end, so that the others of this repository wait. */
   async occupy(number = 1): Promise<void> {
     hold('asked')
@@ -155,9 +192,48 @@ export class Repository {
     .filter(({ repository, state }) => repository === this.name && state !== 'failed')
 }
 
+/** The queue is one for all repositories: the order, a used-up limit, `hold` and the number of running reviews reach every
+ *  test. So only one test of all files puts reviews into it at one time. Gives the function that ends the turn. */
+export async function takeQueue(): Promise<() => void> {
+  const file = inFolder('queue-turn')
+  for (;;) {
+    try {
+      writeFileSync(file, String(process.pid), { flag: 'wx' })
+      release('start') // the test before can have left the reviewer on hold
+      release('asked')
+      return () => rmSync(file, { force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    if (hasEnded(file)) rmSync(file, { force: true })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+/** The process that had the turn was stopped before it could end it. */
+function hasEnded(file: string): boolean {
+  try {
+    const process_id = Number(readFileSync(file, 'utf8'))
+    return process_id > 0 && !isAlive(process_id)
+  } catch {
+    return false // the turn has just ended
+  }
+}
+
+function isAlive(process_id: number): boolean {
+  try {
+    return process.kill(process_id, 0)
+  } catch {
+    return false
+  }
+}
+
 // The tests
 
 interface Fixtures {
+  /** The turn of this test, from before its first repository until after its last one. It must stand before
+   *  `newRepository` in the list of the fixtures. The wait for it does not count as time of the test. */
+  queueTurn: void
   newLead: (name?: string) => Promise<Lead>
   /** Signs a team lead in without the page of the sign-in. */
   signIn: (page: Page, lead: Lead) => Promise<void>
@@ -170,6 +246,11 @@ export const test = base.extend<Fixtures, { address: string; admin: Api }>({
     writeSettings()
     await use(await Api.signIn(address, ADMIN, process.env.E2E_PASSWORD!))
   }, { scope: 'worker' }],
+  queueTurn: [async ({ admin: _ }, use) => {
+    const end = await takeQueue()
+    await use()
+    end()
+  }, { timeout: 5 * 60_000 }],
   newLead: async ({ admin }, use) => use(async (name = 'lead') => {
     const lead = { login: `${name}-${unique()}`, password: randomBytes(18).toString('base64url') }
     await admin.ask('POST', '/accounts', lead)

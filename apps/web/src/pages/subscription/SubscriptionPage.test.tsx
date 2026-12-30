@@ -269,6 +269,68 @@ test('the average leaves out a review without a number', async () => {
   expect(await rows()).toEqual([HEAD, ['acme/core-billing', '2', '100K', '100K'], ['All', '2', '100K', '100K']])
 })
 
+const names = async () => (await rows()).slice(1).map(([name]) => name)
+const titleButton = async (name: string) =>
+  within(await screen.findByRole('table', { name: 'Tokens of the reviews, 7 days' })).getByRole('button', { name })
+
+// @scenario list-controls :: Row with the sum
+test('the row with the sum stays the last one in every order', async () => {
+  playLimits(present())
+  play('get', '/statistics', statistics({
+    totals: totals(18, 900_000, 60_000),
+    repositories: [
+      reviewGroup({ name: 'acme/docs-site', reviews: 3, tokens: null }),
+      reviewGroup({ name: 'acme/auth-gateway', reviews: 10, tokens: 200_000, tokens_per_review: 20_000 }),
+      reviewGroup({ name: 'acme/core-billing', reviews: 5, tokens: 700_000, tokens_per_review: 140_000 }),
+    ],
+  }))
+  const { user } = openPage('/subscription')
+  const [docs, auth, core] = ['acme/docs-site', 'acme/auth-gateway', 'acme/core-billing']
+  expect(await names()).toEqual([core, auth, docs, 'All'])
+  expect(screen.getAllByRole('columnheader').map((title) => title.getAttribute('aria-sort')))
+    .toEqual([null, null, 'descending', null])
+
+  const press = async (name: string) => {
+    await user.click(await titleButton(name))
+    return names()
+  }
+  expect(await press('Tokens')).toEqual([auth, core, docs, 'All'])
+  expect(await press('Tokens')).toEqual([core, auth, docs, 'All'])
+  expect(await press('Repository')).toEqual([auth, core, docs, 'All'])
+  expect(await press('Repository')).toEqual([docs, core, auth, 'All'])
+  expect(await press('Reviews')).toEqual([auth, core, docs, 'All'])
+  expect(await press('Reviews')).toEqual([docs, core, auth, 'All'])
+  expect(await press('Per review')).toEqual([core, auth, docs, 'All'])
+  expect(await press('Per review')).toEqual([auth, core, docs, 'All'])
+  expect((await rows()).at(-1)).toEqual(['All', '18', '900K', '60K'])
+})
+
+// @scenario list-controls :: Row with the sum on two pages
+test('both pages of the tokens end with the sums of all repositories', async () => {
+  playLimits(present())
+  play('get', '/statistics', statistics({
+    totals: totals(120, 1_830_000, 15_250),
+    repositories: [
+      ...Array.from({ length: 60 }, (_, index) => reviewGroup({
+        name: `acme/r${index + 1}`, reviews: 2, tokens: (60 - index) * 1000, tokens_per_review: (60 - index) * 500,
+      })),
+      reviewGroup({ name: 'acme/only-open', open_pull_requests: 1 }),
+    ],
+  }))
+  const { user } = openPage('/subscription')
+  const first = await names()
+  expect(first).toHaveLength(51)
+  expect(first.slice(0, 2)).toEqual(['acme/r1', 'acme/r2'])
+  const sums = (await rows()).at(-1)
+  expect(sums).toEqual(['All', '120', '1.8M', '15K'])
+  expect(screen.getByText('1–50 of 60')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await names()).toEqual([...Array.from({ length: 10 }, (_, index) => `acme/r${index + 51}`), 'All'])
+  expect((await rows()).at(-1)).toEqual(sums)
+  expect(screen.getByText('51–60 of 60')).toBeVisible()
+})
+
 test('the limits stay when the tokens do not load', async () => {
   playLimits(present())
   play('get', '/statistics', noAnswer)

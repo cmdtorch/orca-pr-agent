@@ -3,30 +3,16 @@
  *
  *  The pages are the built ones, from the real server. The answers of the API are played, only in this file: the images
  *  need the same numbers, texts and states as the approved ones. */
-import { expect, test, type Page } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { test, type Page } from '@playwright/test'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ANSWERS, EMPTY, failed, HOLD, limitsUsedUp, NOW, status, waiting } from './screens-data'
+import { BREAKS, DEVICE, LOADS, press, saveImage, type Screen } from './screen-images'
+import { EMPTY, failed, HOLD, limitsUsedUp, status, waiting } from './screens-data'
 
 const FOLDER = join(tmpdir(), 'build-web-interface-screens')
-const LOADS = Symbol('no answer yet')
-const BREAKS = Symbol('no connection')
-
-interface Screen {
-  address: string
-  /** What differs from `ANSWERS`. */
-  answers?: Record<string, unknown>
-  /** What a team lead does before the image. */
-  steps?: (page: Page) => Promise<unknown>
-  /** A text that shows when the screen is ready. */
-  ready: string
-  look?: 'phone' | 'light'
-  /** The image has the size of the window, also when the page is longer. */
-  isWindow?: boolean
-}
-
-const press = (name: string) => (page: Page) => page.getByRole('button', { name, exact: true }).first().click()
+/** The page can sort the accounts in another order than the approved image. */
+const pressAt = (login: string, name: string) => (page: Page) =>
+  page.getByRole('row').filter({ hasText: login }).getByRole('button', { name, exact: true }).click()
 const DAYS = 'from=2026-12-23&to=2026-12-29'
 const LOG_DAYS = 'from=2026-12-28&to=2026-12-29'
 
@@ -52,7 +38,7 @@ const SCREENS: Record<string, Screen> = {
       await page.getByLabel('Number of the pull request').fill('4790')
     },
   },
-  '05-reviews': { address: `/reviews?${DAYS}`, ready: '112 reviews' },
+  '05-reviews': { address: `/reviews?${DAYS}`, ready: '61 pull requests' },
   '06-review-done': { address: '/reviews/9', ready: 'Attempt 1' },
   '07-review-failed': { address: '/reviews/7', ready: 'No review was published.' },
   '08-pull-requests': { address: '/pull-requests', ready: 'No review yet' },
@@ -71,12 +57,13 @@ const SCREENS: Record<string, Screen> = {
     address: '/accounts', ready: 'The password needs at least 12 characters',
     steps: async (page) => {
       await press('New account')(page)
-      await page.getByLabel('Login').fill('ivan')
-      await page.getByLabel('Password').fill('11 letters.')
+      const dialog = page.getByRole('dialog') // the list has a title "Login" too
+      await dialog.getByLabel('Login').fill('ivan')
+      await dialog.getByLabel('Password').fill('11 letters.')
       await press('Create account')(page)
     },
   },
-  '16-new-password': { address: '/accounts', ready: 'All sessions of pavel end.', steps: press('New password') },
+  '16-new-password': { address: '/accounts', ready: 'All sessions of pavel end.', steps: pressAt('pavel', 'New password') },
   '17-change-password': { address: '/accounts', ready: 'Your other sessions end.', steps: press('Change password') },
   '18-overview-loading': { address: '/', answers: { statistics: LOADS }, ready: 'Overview' },
   '19-overview-empty': { address: '/', answers: { statistics: EMPTY.statistics }, ready: 'No reviews in this period' },
@@ -90,7 +77,7 @@ const SCREENS: Record<string, Screen> = {
     answers: { queue: [...waiting, ...failed], status: { ...status, running: 0, hold: HOLD } },
   },
   '24-queue-cancel': { address: '/queue', ready: 'Cancel this review?', steps: press('Cancel'), isWindow: true },
-  '25-reviews-empty': { address: `/reviews?${DAYS}`, answers: { reviews: { total: 0, reviews: [] } }, ready: 'No reviews found' },
+  '25-reviews-empty': { address: `/reviews?${DAYS}`, answers: { reviews: { total: 0, pull_requests: [] } }, ready: 'No reviews found' },
   '26-review-loading': { address: '/reviews/9', answers: { 'reviews/9': LOADS }, ready: 'Reviews' },
   '27-pulls-empty': { address: '/pull-requests', answers: { 'pull-requests': [] }, ready: 'No open pull requests' },
   '28-repositories-empty': { address: '/repositories', answers: { repositories: [] }, ready: 'No repositories yet' },
@@ -104,61 +91,15 @@ const SCREENS: Record<string, Screen> = {
     answers: { limits: limitsUsedUp, status: { ...status, running: 0, hold: HOLD } },
   },
   '32-log-empty': { address: `/log?${LOG_DAYS}`, answers: { log: { total: 0, entries: [] } }, ready: 'No entries found' },
-  '33-accounts-block': { address: '/accounts', ready: 'Block pavel?', steps: press('Block') },
-}
-
-async function playServer(page: Page, all: Record<string, unknown>): Promise<string[]> {
-  const unknown: string[] = []
-  await page.route('**/api/v1/**', async (route) => {
-    const path = new URL(route.request().url()).pathname.replace('/api/v1/', '')
-    const refuse = (status: number, text: string) => route.fulfill({ status, json: { error: { text, field: null } } })
-    if (path === 'session' && all.session === null) {
-      return route.request().method() === 'GET' ? refuse(401, 'Sign in first') : refuse(401, 'Wrong login or password')
-    }
-    const answer = all[path]
-    if (answer === LOADS) return
-    if (answer === BREAKS) return route.abort()
-    if (answer === undefined || route.request().method() !== 'GET') {
-      unknown.push(`${route.request().method()} ${path}`)
-      return refuse(404, 'The test has no answer')
-    }
-    return route.fulfill({ json: answer })
-  })
-  return unknown
+  '33-accounts-block': { address: '/accounts', ready: 'Block pavel?', steps: pressAt('pavel', 'Block') },
 }
 
 test.describe.configure({ mode: 'parallel' })
-test.use({ timezoneId: 'Asia/Dubai', locale: 'en-US' }) // UTC+4: all times of the pages are in UTC all the same
+test.use(DEVICE)
 
-for (const [name, { address, answers, steps, ready, look, isWindow }] of Object.entries(SCREENS)) {
+for (const [name, screen] of Object.entries(SCREENS)) {
   test(`image of ${name}`, async ({ page }) => {
-    const [width, height] = look === 'phone' ? [390, 844] : [1280, 900]
-    await page.setViewportSize({ width, height })
-    await page.emulateMedia({ colorScheme: look === 'light' ? 'light' : 'dark' })
-    await page.clock.setFixedTime(NOW)
-    const unknown = await playServer(page, { ...ANSWERS, ...answers })
-    await page.goto(address)
-    await steps?.(page)
-    await expect(page.locator('main, dialog').getByText(ready).first()).toBeVisible()
-    if (answers?.session !== null) await expect(page.getByText('Last sign of life 6 s ago')).toBeAttached()
-
-    if (!isWindow) { // the window gets the height of the page, so that the navigation reaches its end
-      const whole = await page.evaluate(() => document.documentElement.scrollHeight)
-      await page.setViewportSize({ width, height: Math.max(height, whole) })
-    }
-    await page.evaluate(async () => {
-      await document.fonts.ready
-      if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // the approved images show no focus
-      for (const animation of document.getAnimations()) {
-        if (animation.effect?.getComputedTiming().iterations === Infinity) { // a placeholder, in the middle of its change
-          animation.pause()
-          animation.currentTime = 700
-        } else animation.finish()
-      }
-    })
-    await page.mouse.move(0, 0)
-    mkdirSync(FOLDER, { recursive: true })
-    await page.screenshot({ path: join(FOLDER, `${name}.png`), animations: 'allow' })
-    expect(unknown, 'requests without a played answer').toEqual([])
+    const [width, height] = screen.look === 'phone' ? [390, 844] : [1280, 900]
+    await saveImage(page, screen, { file: join(FOLDER, `${name}.png`), width, height })
   })
 }

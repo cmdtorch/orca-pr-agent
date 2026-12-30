@@ -10,7 +10,9 @@ import {
   capitalize, formatDay, formatDuration, formatPercent, formatReset, formatTokens, formatWeekday, NONE, plural,
 } from '../../ui/format'
 import { usedNow } from '../../ui/limit'
+import { useLocalList } from '../../ui/local-list'
 import { useNow } from '../../ui/now'
+import { Pager } from '../../ui/pager'
 import { Card, CardSkeletons, Empty, PageHead, SectionState, Skeleton } from '../../ui/section'
 import { Table } from '../../ui/table'
 import './overview.css'
@@ -31,6 +33,7 @@ const CATEGORIES: Record<string, string> = { api: 'API contract', spec: 'Specifi
 export function OverviewPage() {
   const { values, set } = useFilters(['repository', 'days'])
   const days = PERIODS.some(({ value }) => value === values.days) ? values.days : FIRST_PERIOD
+  const filters = `${days} ${values.repository}`
   const query = useQuery(statisticsQuery({ days: Number(days), repository: values.repository || undefined }))
   return (
     <>
@@ -50,8 +53,8 @@ export function OverviewPage() {
               <Severities statistics={statistics} />
             </div>
             <Categories categories={statistics.categories} />
-            <Groups title="Repositories" name="Repository" groups={statistics.repositories} />
-            <Groups title="Authors" name="Author" groups={statistics.authors} />
+            <Groups title="Repositories" name="Repository" groups={statistics.repositories} filters={filters} />
+            <Groups title="Authors" name="Author" groups={statistics.authors} filters={filters} />
           </>
         )}
       </SectionState>
@@ -166,19 +169,35 @@ function Categories({ categories }: { categories: Statistics['categories'] }) {
   )
 }
 
-/** The numbers of each repository or author. An author whose account was deleted has no name. */
-function Groups({ title, name, groups }: { title: string; name: string; groups: ReviewGroup[] }) {
+const GROUP_SORTS = {
+  name: (group: ReviewGroup) => group.name,
+  reviews: (group: ReviewGroup) => group.reviews,
+  pull_requests: (group: ReviewGroup) => group.pull_requests,
+  open_pull_requests: (group: ReviewGroup) => group.open_pull_requests,
+  findings: (group: ReviewGroup) => group.findings,
+  critical_findings: (group: ReviewGroup) => group.critical_findings,
+  ready_reviews: (group: ReviewGroup) => group.ready_reviews,
+}
+
+/** The numbers of each repository or author. An author whose account was deleted has no name. A change of `filters`, the
+ *  ones of the page, opens page 1. */
+function Groups({ title, name, groups, filters }:
+  { title: string; name: string; groups: ReviewGroup[]; filters: string }) {
+  const { rows, sorting, pager } = useLocalList({
+    rows: groups, sorts: GROUP_SORTS, first: { sort: 'reviews', direction: 'desc' }, resetOn: filters,
+  })
   return (
     <Card flush title={title}>
-      <Table label={title} rows={groups} rowKey={(group) => group.name ?? ''} columns={[
-        { title: name, cell: (group) => <span className="mono">{group.name ?? NONE}</span> },
-        { title: 'Reviews', number: true, cell: (group) => group.reviews },
-        { title: 'Pull requests', number: true, cell: (group) => group.pull_requests },
-        { title: 'Open now', number: true, cell: (group) => group.open_pull_requests },
-        { title: 'Findings', number: true, cell: (group) => group.findings },
-        { title: 'Critical', number: true, cell: (group) => group.critical_findings },
-        { title: 'Ready', number: true, cell: (group) => group.ready_reviews },
+      <Table label={title} rows={rows} rowKey={(group) => group.name ?? ''} sorting={sorting} columns={[
+        { title: name, sort: 'name', cell: (group) => <span className="mono">{group.name ?? NONE}</span> },
+        { title: 'Reviews', sort: 'reviews', number: true, cell: (group) => group.reviews },
+        { title: 'Pull requests', sort: 'pull_requests', number: true, cell: (group) => group.pull_requests },
+        { title: 'Open now', sort: 'open_pull_requests', number: true, cell: (group) => group.open_pull_requests },
+        { title: 'Findings', sort: 'findings', number: true, cell: (group) => group.findings },
+        { title: 'Critical', sort: 'critical_findings', number: true, cell: (group) => group.critical_findings },
+        { title: 'Ready', sort: 'ready_reviews', number: true, cell: (group) => group.ready_reviews },
       ]} />
+      <Pager {...pager} />
     </Card>
   )
 }

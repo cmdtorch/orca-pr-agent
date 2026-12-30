@@ -12,13 +12,15 @@ beforeEach(() => {
 
 const SIZE = 100
 
-/** Plays the log with its filters and pages, as the server has them. */
+/** Plays the log with its filters, its order and its pages, as the server has them. `all` has the newest one first. */
 function playLog(all: LogEntry[]): Sent[] {
   return play('get', '/log', ({ query }: Sent) => {
-    const { repository, from, to, only_problems, page = '1' } = query
-    const found = all.filter((entry) => (!repository || entry.repository === repository)
+    const { search = '', repository, from, to, only_problems, direction, page = '1' } = query
+    const found = all.filter((entry) => entry.text.toLowerCase().includes(search.toLowerCase())
+      && (!repository || entry.repository === repository)
       && (!from || entry.at.slice(0, 10) >= from) && (!to || entry.at.slice(0, 10) <= to)
       && (only_problems !== 'true' || entry.problem))
+    if (direction === 'asc') found.reverse()
     const first = (Number(page) - 1) * SIZE
     return { total: found.length, entries: found.slice(first, first + SIZE) }
   })
@@ -61,7 +63,7 @@ test('an entry has its time, repository with pull request, text and team lead', 
   expect(screen.getByLabelText('From')).toHaveValue('')
   expect(screen.getByLabelText('To')).toHaveValue('')
   expect(screen.getByRole('checkbox', { name: 'Only problems' })).not.toBeChecked()
-  expect(sent).toEqual([{ path: '/log', query: { page: '1' }, body: undefined }])
+  expect(sent).toEqual([{ path: '/log', query: { direction: 'desc', page: '1' }, body: undefined }])
 })
 
 // @scenario management-pages :: Filter the log
@@ -80,9 +82,9 @@ test('the filters choose the entries and their total, and are in the address', a
       ['29 Dec, 12:02:11', 'acme/core-billing #4821', 'Problem In the period', '—'],
       ['28 Dec, 09:00:00', 'acme/core-billing #4821', 'Problem On the first day', '—'],
     ])
-    expect(screen.getByText('1–2 of 2')).toBeVisible()
     expect(sent.at(-1)).toEqual({ path: '/log', body: undefined, query: {
-      repository: 'acme/core-billing', from: '2026-12-28', to: '2026-12-29', only_problems: 'true', page: '1',
+      repository: 'acme/core-billing', from: '2026-12-28', to: '2026-12-29', only_problems: 'true', direction: 'desc',
+      page: '1',
     } })
   }
   await filtered()
@@ -113,7 +115,7 @@ test('the second page has the rest of the entries', async () => {
   expect(rows()[0]![2]).toBe('Entry 101')
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   expect(window.location.search).toBe('?page=2')
-  expect(sent.map(({ query }) => query)).toEqual([{ page: '1' }, { page: '2' }])
+  expect(sent.map(({ query }) => query)).toEqual([{ direction: 'desc', page: '1' }, { direction: 'desc', page: '2' }])
 
   await user.click(screen.getByRole('button', { name: 'Previous' }))
   await waitFor(() => expect(rows()).toHaveLength(100))
@@ -134,7 +136,7 @@ test('a wrong period keeps the list', async () => {
   expect(before).toEqual([['27 Dec, 09:00:00', 'acme/core-billing #4821', 'Problem Before the period', '—']])
   expect(rows()).toEqual(before)
   expect(screen.getByRole('heading', { name: '1 entry' })).toBeVisible()
-  expect(sent.map(({ query }) => query)).toEqual([{ to: '2026-12-27', page: '1' }])
+  expect(sent.map(({ query }) => query)).toEqual([{ to: '2026-12-27', direction: 'desc', page: '1' }])
 
   setDay('To', '2026-12-28')
   expect(await screen.findByRole('heading', { name: '3 entries' })).toBeVisible()
@@ -163,4 +165,72 @@ test('an empty log without filters has no button to clear them', async () => {
   expect(await screen.findByRole('heading', { name: 'No entries found' })).toBeVisible()
   expect(screen.getByText('What the bot and the team leads do shows up here.')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
+})
+
+// @scenario management-pages :: Search the log
+test('the search and "Only problems" choose the entries and their total', async () => {
+  const sent = playLog([
+    logEntry({ id: 4, text: 'Event refused: wrong Signature', problem: true, repository: null, number: null }),
+    logEntry({ id: 3, text: 'The signature was checked' }),
+    logEntry({ id: 2, text: 'The model did not answer', problem: true }),
+    logEntry({ id: 1, text: 'Event refused: no signature', problem: true, repository: null, number: null }),
+  ])
+  const { user } = openPage('/log')
+  expect(await screen.findByRole('heading', { name: '4 entries' })).toBeVisible()
+  await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'signature')
+  await user.click(screen.getByRole('checkbox', { name: 'Only problems' }))
+  expect(await screen.findByRole('heading', { name: '2 entries' })).toBeVisible()
+  expect(rows().map((cells) => cells[2]))
+    .toEqual(['Problem Event refused: wrong Signature', 'Problem Event refused: no signature'])
+  expect(sent.at(-1)!.query).toEqual({ search: 'signature', only_problems: 'true', direction: 'desc', page: '1' })
+  expect(Object.fromEntries(new URLSearchParams(window.location.search)))
+    .toEqual({ search: 'signature', only_problems: 'true' })
+})
+
+// @scenario management-pages :: Search the log without a result
+test('a search without a result can be cleared together with the filters', async () => {
+  playLog(MIXED)
+  const { user } = openPage(
+    '/log?repository=acme%2Fcore-billing&from=2026-12-28&to=2026-12-29&only_problems=true&sort=time&direction=asc')
+  expect(await screen.findByRole('heading', { name: '2 entries' })).toBeVisible()
+  const search = screen.getByRole('searchbox', { name: 'Search' })
+  await user.type(search, 'nothing has this text')
+  expect(await screen.findByRole('heading', { name: 'No entries found' })).toBeVisible()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+  expect(await screen.findByRole('heading', { name: '6 entries' })).toBeVisible()
+  expect(rows().map((cells) => cells[2])).toEqual([
+    'Problem Before the period', 'Problem Event refused', 'Problem On the first day', 'Problem Another repository',
+    'No problem', 'Problem In the period',
+  ])
+  expect(search).toHaveValue('')
+  expect(screen.getByLabelText('Repository')).toHaveValue('')
+  expect(screen.getByLabelText('From')).toHaveValue('')
+  expect(screen.getByLabelText('To')).toHaveValue('')
+  expect(screen.getByRole('checkbox', { name: 'Only problems' })).not.toBeChecked()
+  expect(window.location.search).toBe('?sort=time&direction=asc') // the order is no filter
+})
+
+// @scenario list-controls :: Sort the log
+test('"Time" turns the order of all entries', async () => {
+  const sent = playLog(many(130))
+  const { user } = openPage('/log')
+  expect(await screen.findByText('1–100 of 130')).toBeVisible()
+  expect(rows()[0]![2]).toBe('Entry 1')
+  const titles = [...screen.getByLabelText<HTMLTableElement>('Log').tHead!.rows[0]!.cells]
+  expect(titles.map((title) => title.getAttribute('aria-sort'))).toEqual(['descending', null, null, null])
+  expect(titles.map((title) => title.querySelector('button')?.textContent)).toEqual(['Time', undefined, undefined, undefined])
+
+  await user.click(titles[0]!.querySelector('button')!)
+  await waitFor(() => expect(rows()[0]![2]).toBe('Entry 130'))
+  expect(titles[0]).toHaveAttribute('aria-sort', 'ascending')
+  expect(sent.map(({ query }) => query)).toEqual([{ direction: 'desc', page: '1' }, { direction: 'asc', page: '1' }])
+})
+
+test('a page of the log that exists no more opens page 1', async () => {
+  playLog(many(3))
+  openPage('/log?page=2')
+  await waitFor(() => expect(rows()).toHaveLength(3))
+  expect(window.location.search).toBe('')
 })

@@ -1,4 +1,5 @@
-/** The data of the approved screens in `openspec/changes/archive/2026-12-29-build-web-interface/sources/ui/`, for `screens.spec.ts`. */
+/** The data of the approved screens in `openspec/changes/archive/2026-12-29-build-web-interface/sources/ui/`, for
+ *  `screens.spec.ts`. */
 import * as answers from '../apps/web/src/test/answers'
 import type { QueueEntry } from '../apps/web/src/api/types'
 
@@ -11,7 +12,7 @@ const [BILLING, AUTH, CHECKOUT, ML, DOCS] =
 const WEEK_END = '2026-12-31T09:00:00Z'
 export const HOLD = { limits: ['week' as const], until: WEEK_END }
 
-const { queueEntry, reviewEntry, finding, attempt, pullRequest, setting } = answers
+const { queueEntry, reviewEntry, historyEntry, finding, attempt, pullRequest, setting } = answers
 
 export const status = {
   now: NOW, worker: { state: 'online' as const, last_sign_of_life: before(6) }, max_parallel: 2, running: 2, waiting: 4, hold: null,
@@ -39,20 +40,25 @@ const running: QueueEntry[] = [
     queued_at: at('12:01'), started_at: before(100) }),
 ]
 
-const entry = (id: number, repository: string, number: number, title: string, author: string, queued_at: string,
-  more: Parameters<typeof reviewEntry>[0] = {}) => reviewEntry({ id, repository, number, title, author, queued_at, ...more })
-const NO_RESULT = { verdict: null, risk: null, tokens: null }
+const entry = (review_id: number, repository: string, number: number, title: string, author: string, queued_at: string,
+  more: Parameters<typeof reviewEntry>[0] = {}) => reviewEntry({ review_id, repository, number, title, author, queued_at, ...more })
+const NO_RESULT = { verdict: null, risk: null, findings: null }
 const reviews = {
-  total: 112,
-  reviews: [
-    entry(1, BILLING, 4821, 'feat: retry idempotency key for Stripe webhooks', 'alexey-k', at('11:57'), { state: 'running', ...NO_RESULT }),
-    entry(9, BILLING, 4818, 'fix: round tax to two digits', 'alexey-k', at('10:42'), { findings: 3 }),
-    entry(10, AUTH, 1092, 'feat: block a login after ten tries', 'maria-s', at('09:30'), { verdict: 'ready', risk: 'low', tokens: 148_000 }),
+  total: 61,
+  pull_requests: [
+    entry(1, BILLING, 4821, 'feat: retry idempotency key for Stripe webhooks', 'alexey-k', at('11:57'),
+      { state: 'running', ...NO_RESULT, reviews: 2, tokens: 148_000 }),
+    entry(9, BILLING, 4818, 'fix: round tax to two digits', 'alexey-k', at('10:42'),
+      { findings: 3, findings_before: 7, reviews: 4, tokens: 820_000 }),
+    entry(10, AUTH, 1092, 'feat: block a login after ten tries', 'maria-s', at('09:30'),
+      { verdict: 'ready', risk: 'low', findings_before: 2, reviews: 3, tokens: 402_000 }),
     entry(11, CHECKOUT, 2205, 'refactor: extract cart discount calculator', 'elena-p', at('08:51'),
-      { verdict: 'ready', risk: 'low', findings: 1, tokens: 96_000 }),
-    entry(7, ML, 905, 'fix: release GPU memory after a batch', 'dmitry-v', at('16:20', 28), { state: 'failed', ...NO_RESULT }),
-    entry(12, CHECKOUT, 2199, 'feat: save the cart between visits', 'elena-p', at('15:04', 28), { state: 'cancelled', ...NO_RESULT }),
-    entry(13, BILLING, 4809, 'feat: delete old invoices', 'dmitry-v', at('13:37', 28), { risk: 'high', findings: 6, tokens: 384_000 }),
+      { verdict: 'ready', risk: 'low', tokens: 96_000 }),
+    entry(7, ML, 905, 'fix: release GPU memory after a batch', 'dmitry-v', at('16:20', 28), { state: 'failed', ...NO_RESULT, tokens: null }),
+    entry(12, CHECKOUT, 2199, 'feat: save the cart between visits', 'elena-p', at('15:04', 28),
+      { state: 'cancelled', ...NO_RESULT, reviews: 2, tokens: 131_000 }),
+    entry(13, BILLING, 4809, 'feat: delete old invoices', 'dmitry-v', at('13:37', 28),
+      { risk: 'high', findings: 6, findings_before: 4, reviews: 2, tokens: 611_000 }),
   ],
 }
 
@@ -61,8 +67,18 @@ const steps = (ready: string, asked: string, answered?: string, published?: stri
   ...(answered ? [{ name: 'reviewer answered' as const, at: at(answered, day) }] : []),
   ...(published ? [{ name: 'published' as const, at: at(published, day) }] : []),
 ]
+const [LAST_COMMIT, EARLIER_COMMIT] = ['9f31c0e4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6', '41ab7d2c9e0f4a6b8d1c3e5f7a9b0c2d4e6f8a1b']
+const history = {
+  history: [
+    historyEntry({ id: 9, number: 4, findings: 3, commit: LAST_COMMIT, queued_at: at('10:42:03') }),
+    historyEntry({ id: 42, number: 3, state: 'failed', verdict: null, findings: null, commit: LAST_COMMIT, queued_at: at('17:20', 28) }),
+    historyEntry({ id: 41, number: 2, findings: 7, commit: EARLIER_COMMIT, queued_at: at('14:05', 28) }),
+    historyEntry({ id: 40, findings: 10, commit: 'c07e55b1d3f5a7c9e0b2d4f6a8c1e3b5d7f9a0c2', queued_at: at('16:31', 27) }),
+  ],
+  history_tokens: 820_000,
+}
 const done = answers.review({
-  id: 9, commit: '9f31c0e4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6', queued_at: at('10:42:03'), finished_at: at('10:59:15'),
+  id: 9, ...history, commit: LAST_COMMIT, queued_at: at('10:42:03'), finished_at: at('10:59:15'),
   published_at: at('10:59:15'), duration_seconds: 365,
   summary: 'The change rounds the tax of each invoice line. The sum of the rounded lines can differ from the rounded total by one '
     + 'cent. The new function has no test for a negative amount.',
@@ -80,10 +96,19 @@ const done = answers.review({
       steps: steps('10:53:24', '10:53:31', '10:59:08', '10:59:15') }),
   ],
 })
+const earlier = answers.review({
+  id: 41, ...history, commit: EARLIER_COMMIT, queued_at: at('14:05', 28), finished_at: at('14:11:15', 28),
+  published_at: at('14:11:15', 28), tokens: 236_000, summary: done.summary,
+  findings: Array.from({ length: 7 }, (_, index) => done.findings[index % 3]!),
+  attempts: [attempt({ started_at: at('14:05:10', 28), finished_at: at('14:11:15', 28),
+    steps: steps('14:05:24', '14:05:31', '14:11:08', '14:11:15', 28) })],
+})
 const SLOW = 'The model did not answer in 40 minutes'
 const failedReview = answers.review({
-  ...reviews.reviews[4]!, commit: '51d0c7a4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6', published_at: null, summary: null, model: null,
-  duration_seconds: null, finished_at: at('17:50:45', 28), findings: [], error: 'GitHub refused the access token ***',
+  id: 7, repository: ML, number: 905, title: 'fix: release GPU memory after a batch', author: 'dmitry-v', state: 'failed',
+  queued_at: at('16:20', 28), verdict: null, risk: null, tokens: null, commit: '51d0c7a4b7a2d5c8e1f6a3b0d9c7e2f4a5b8c1d6',
+  published_at: null, summary: null, model: null, duration_seconds: null, finished_at: at('17:50:45', 28), findings: [],
+  error: 'GitHub refused the access token ***',
   attempts: [
     attempt({ started_at: at('16:20:14', 28), finished_at: at('17:00:20', 28), error: SLOW, steps: steps('16:20:30', '16:20:40', undefined, undefined, 28) }),
     attempt({ number: 2, started_at: at('17:05:20', 28), finished_at: at('17:45:31', 28), error: SLOW,
@@ -211,6 +236,7 @@ export const ANSWERS: Record<string, unknown> = {
   queue: [...running, ...waiting, ...failed],
   reviews,
   'reviews/9': done,
+  'reviews/41': earlier,
   'reviews/7': failedReview,
   choices: { repositories: repositories.map(({ name }) => name).sort(), authors: ['alexey-k', 'dmitry-v', 'elena-p', 'maria-s'] },
   'pull-requests': pullRequests,

@@ -3,8 +3,8 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query'
 import { ApiError, request } from './client'
 import type {
-  Account, Choices, Limits, LogPage, OpenPullRequest, QueueEntry, Repository, Review, ReviewPage, Session, Settings,
-  Statistics, Status,
+  Account, Choices, Direction, Limits, LogPage, OpenPullRequest, QueueEntry, Repository, Review, ReviewPage, ReviewSort,
+  Session, Settings, Statistics, Status,
 } from './types'
 
 export const keys = {
@@ -64,12 +64,17 @@ export const queueQuery = () =>
   })
 
 export interface ReviewFilters {
+  /** a part of the title, or of "#" with the number */
+  search?: string
   repository?: string
   author?: string
+  /** of the last review of a pull request, as the period */
   state?: string
   /** the first and the last day, as in 2026-12-29 */
   from?: string
   to?: string
+  sort?: ReviewSort
+  direction?: Direction
   page?: number
 }
 
@@ -141,11 +146,15 @@ export const statisticsQuery = (filters: { days: number; repository?: string }) 
     placeholderData: keepPreviousData,
   })
 
+/** The log is sorted by the time only, so it has no `sort`. */
 export interface LogFilters {
+  /** a part of the text */
+  search?: string
   repository?: string
   from?: string
   to?: string
   only_problems?: boolean
+  direction?: Direction
   page?: number
 }
 

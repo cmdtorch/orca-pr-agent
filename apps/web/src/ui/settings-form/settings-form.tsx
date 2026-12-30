@@ -11,7 +11,7 @@ import { Switch } from '../fields'
 import { useForm } from '../form'
 import { useMessages } from '../messages'
 import { Card, Skeleton } from '../section'
-import { EFFORTS, isSame, toEntry, toText, toValue, type Entry, type SettingField } from './fields'
+import { EFFORTS, MODELS, isSame, toEntry, toText, toValue, type Entry, type OtherModel, type SettingField } from './fields'
 import './settings-form.css'
 
 type Source = NonNullable<Setting['source']>
@@ -30,6 +30,8 @@ interface Draft {
   entry: Entry
   /** The server has it. It stays in the field until data newer than of this time is on the page. */
   savedAt?: number
+  /** The errors of the form when a model was chosen. They are about the entry before the choice. */
+  oldErrors?: object
 }
 
 /** The state of the form. `repository` is a name as in "owner/name"; without it, these are the common settings. */
@@ -84,8 +86,16 @@ export function useSettingsForm(fields: readonly SettingField[], repository?: st
     form,
     canSave: changed.length > 0 && !form.isRunning,
     own: (repository === undefined ? 'team_common' : 'team_repository') satisfies Source as Source,
-    errorOf: (field: SettingField) => (changed.includes(field) ? form.errors[field.name] : undefined),
-    enter: ({ name }: SettingField, entry: Entry) => setDrafts((drafts) => ({ ...drafts, [name]: { entry } })),
+    errorOf: (field: SettingField) =>
+      (changed.includes(field) && drafts[field.name]?.oldErrors !== form.errors ? form.errors[field.name] : undefined),
+    enter: (field: SettingField, entry: Entry) => {
+      const isTyped = typeof entry === 'object' && typeof entered(field) === 'object'
+      const isChosen = field.kind === 'model' && !isTyped
+      setDrafts((drafts) => ({
+        ...drafts,
+        [field.name]: { entry, oldErrors: isChosen ? form.errors : drafts[field.name]?.oldErrors },
+      }))
+    },
     remove: async ({ name }: SettingField) => {
       await changeSettings({ remove: [name] }, repository)
       return drafts[name] ? { [name]: drafts[name] } : {}
@@ -155,13 +165,19 @@ interface ControlProps {
   onChange: (entry: Entry) => void
 }
 
+/** For a text that is not a sentence. */
+const PLAIN = { spellCheck: false, autoCapitalize: 'off', autoComplete: 'off' }
+
 function Control({ id, field: { kind }, entry, isEmpty, isWrong, describedBy, onChange }: ControlProps) {
   if (typeof entry === 'boolean') return <Switch id={id} value={entry} onChange={onChange} />
+  const marks = { 'aria-invalid': isWrong || undefined, 'aria-describedby': describedBy }
+  if (kind === 'model' || typeof entry === 'object') {
+    return <ModelControl id={id} entry={entry} marks={marks} onChange={onChange} />
+  }
   const common = {
     id,
     value: entry,
-    'aria-invalid': isWrong || undefined,
-    'aria-describedby': describedBy,
+    ...marks,
     onChange: (event: { target: { value: string } }) => onChange(event.target.value),
   }
   if (kind === 'effort') {
@@ -172,11 +188,38 @@ function Control({ id, field: { kind }, entry, isEmpty, isWrong, describedBy, on
       </select>
     )
   }
-  const text = { ...common, spellCheck: false, autoCapitalize: 'off', autoComplete: 'off' }
+  const text = { ...common, ...PLAIN }
   if (kind === 'expressions' || kind === 'texts') {
     return <textarea {...text} rows={entry.split('\n').length} placeholder="None" />
   }
   return <input {...text} inputMode={kind === 'number' ? 'numeric' : undefined} placeholder={isEmpty ? 'None' : undefined} />
+}
+
+const OTHER = 'Other'
+
+/** A choice of the models. "Other" has a field for the exact name below it, and an error is about that name. */
+function ModelControl({ id, entry, marks, onChange }: Pick<ControlProps, 'id' | 'onChange'> & {
+  entry: string | OtherModel
+  marks: { 'aria-invalid': true | undefined; 'aria-describedby': string }
+}) {
+  const isOther = typeof entry === 'object'
+  return (
+    <>
+      <select id={id} {...marks} aria-invalid={isOther ? undefined : marks['aria-invalid']} value={isOther ? OTHER : entry}
+        onChange={({ target: { value } }) => onChange(value === OTHER ? { other: '' } : value)}>
+        {entry === '' && <option value="" hidden>None</option>}
+        {MODELS.map((model) => <option key={model}>{model}</option>)}
+        <option>{OTHER}</option>
+      </select>
+      {isOther && (
+        <>
+          <label htmlFor={`${id}-other`} className="small muted">Exact name of the model</label>
+          <input id={`${id}-other`} {...marks} {...PLAIN} value={entry.other}
+            onChange={(event) => onChange({ other: event.target.value })} />
+        </>
+      )}
+    </>
+  )
 }
 
 /** Placeholders for a card with `lines` settings. */

@@ -1,7 +1,9 @@
 /** Fields with a label, a hint and an error. The error stands in place of the hint. */
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useEffectEvent, useId, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { choicesQuery } from '../api/queries'
+import { LONGEST_SEARCH } from './filters'
+import { Icon } from './icon'
 
 interface FieldProps {
   label: string
@@ -41,6 +43,44 @@ export function TextField({ label, hint, error, onChange, ...rest }:
   return (
     <Field label={label} hint={hint} error={error}>
       {(control) => <input {...rest} {...control} onChange={(event) => onChange(event.target.value)} />}
+    </Field>
+  )
+}
+
+const SEARCH_WAIT = 300
+
+/** The search of a list: `<SearchField {...filters.search} placeholder="Title or number" />`. It gives the text without
+ *  the spaces at its ends, 300 ms after the last key. A new number in `clears` empties it, also while it waits. */
+export function SearchField({ label = 'Search', placeholder, value, clears = 0, onChange }:
+  { label?: string; placeholder?: string; clears?: number } & Value) {
+  const [text, setText] = useState(value)
+  /** what the list searches for, as far as this field knows */
+  const [known, setKnown] = useState({ value, clears, given: value })
+  if (known.value !== value || known.clears !== clears) {
+    // The list has another text than this field gave, for example after "Clear filters" or "Back".
+    const isOther = known.given !== value || known.clears !== clears
+    setKnown({ value, clears, given: isOther ? value : known.given })
+    if (isOther) setText(value)
+  }
+  const give = useEffectEvent((given: string) => {
+    setKnown({ ...known, given })
+    onChange(given)
+  })
+  useEffect(() => {
+    const given = text.trim()
+    if (given === value) return
+    const timer = setTimeout(() => give(given), SEARCH_WAIT)
+    return () => clearTimeout(timer)
+  }, [text, value])
+  return (
+    <Field label={label}>
+      {(control) => (
+        <div className="search">
+          <Icon name="search" />
+          <input type="search" {...control} placeholder={placeholder} maxLength={LONGEST_SEARCH} autoComplete="off"
+            value={text} onChange={(event) => setText(event.target.value)} />
+        </div>
+      )}
     </Field>
   )
 }

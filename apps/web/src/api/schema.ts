@@ -138,7 +138,9 @@ export interface paths {
         };
         /**
          * List Reviews
-         * @description 50 on a page, the newest first. The time at which a review came into the queue gives the order and the period.
+         * @description The pull requests that have a review, 50 on a page, the newest last review first. The state and the period are
+         *     the ones of the last review: the one that came into the queue last. `search` is a part of the title, or of `#` with
+         *     the number.
          */
         get: operations["list_reviews_api_v1_reviews_get"];
         put?: never;
@@ -366,7 +368,7 @@ export interface paths {
         };
         /**
          * Read Log
-         * @description 100 on a page, the newest first.
+         * @description 100 on a page, the newest first. `search` is a part of the text.
          */
         get: operations["read_log_api_v1_log_get"];
         put?: never;
@@ -549,6 +551,24 @@ export interface components {
             database: components["schemas"]["State"];
             queue: components["schemas"]["State"];
             worker: components["schemas"]["State"];
+        };
+        /** HistoryEntry */
+        HistoryEntry: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            state: components["schemas"]["ReviewState"];
+            verdict: components["schemas"]["Verdict"] | null;
+            /** Findings */
+            findings: number | null;
+            /** Commit */
+            commit: string;
+            /**
+             * Queued At
+             * Format: date-time
+             */
+            queued_at: string;
         };
         /**
          * HoldAnswer
@@ -759,34 +779,10 @@ export interface components {
             findings: components["schemas"]["FindingAnswer"][];
             /** Attempts */
             attempts: components["schemas"]["AttemptAnswer"][];
-        };
-        /** ReviewEntry */
-        ReviewEntry: {
-            /** Id */
-            id: number;
-            /** Repository */
-            repository: string;
-            /** Number */
-            number: number;
-            /** Title */
-            title: string;
-            /** Author */
-            author: string | null;
-            /**
-             * Queued At
-             * Format: date-time
-             */
-            queued_at: string;
-            state: components["schemas"]["ReviewState"];
-            verdict: components["schemas"]["Verdict"] | null;
-            /** Risk */
-            risk: string | null;
-            /** Findings */
-            findings: number;
-            /** Tokens */
-            tokens: number | null;
-            /** Url */
-            url: string;
+            /** History */
+            history: components["schemas"]["HistoryEntry"][];
+            /** History Tokens */
+            history_tokens: number | null;
         };
         /** ReviewGroup */
         ReviewGroup: {
@@ -831,14 +827,50 @@ export interface components {
         ReviewPage: {
             /** Total */
             total: number;
-            /** Reviews */
-            reviews: components["schemas"]["ReviewEntry"][];
+            /** Pull Requests */
+            pull_requests: components["schemas"]["ReviewedPullRequest"][];
         };
         /**
          * ReviewState
          * @enum {string}
          */
         ReviewState: "waiting" | "running" | "done" | "failed" | "cancelled";
+        /**
+         * ReviewedPullRequest
+         * @description A pull request with its last review. When the last review has a `note`, the earlier verdict still holds: the
+         *     verdict, the risk and the findings are the ones of the last earlier review with a verdict.
+         */
+        ReviewedPullRequest: {
+            /** Review Id */
+            review_id: number;
+            /** Repository */
+            repository: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Author */
+            author: string | null;
+            /**
+             * Queued At
+             * Format: date-time
+             */
+            queued_at: string;
+            state: components["schemas"]["ReviewState"];
+            verdict: components["schemas"]["Verdict"] | null;
+            /** Risk */
+            risk: string | null;
+            /** Findings */
+            findings: number | null;
+            /** Findings Before */
+            findings_before: number | null;
+            /** Reviews */
+            reviews: number;
+            /** Tokens */
+            tokens: number | null;
+            /** Url */
+            url: string;
+        };
         /** SessionAnswer */
         SessionAnswer: {
             /** Login */
@@ -1294,6 +1326,9 @@ export interface operations {
                 repository?: string | null;
                 author?: string | null;
                 state?: components["schemas"]["ReviewState"] | null;
+                search?: string | null;
+                sort?: "pull_request" | "author" | "queued_at" | "findings" | "reviews" | "tokens";
+                direction?: "asc" | "desc";
                 page?: number;
                 from?: string | null;
                 to?: string | null;
@@ -1758,6 +1793,8 @@ export interface operations {
             query?: {
                 repository?: string | null;
                 only_problems?: boolean;
+                search?: string | null;
+                direction?: "asc" | "desc";
                 page?: number;
                 from?: string | null;
                 to?: string | null;

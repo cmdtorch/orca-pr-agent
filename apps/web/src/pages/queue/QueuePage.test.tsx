@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
 import type { Hold, QueueEntry } from '../../api/types'
-import { ago, queueEntry, review, status } from '../../test/answers'
+import { ago, failedEntry, queueEntry, review, status } from '../../test/answers'
 import { play, playServer, refuse, wait } from '../../test/play'
 import { openPage, passTime, setClock } from '../../test/render'
 
@@ -257,4 +257,104 @@ test('a refused repeat shows its text', async () => {
   const { user } = openPage('/queue')
   await user.click(await screen.findByRole('button', { name: 'Repeat' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The pull request is not open')
+})
+
+/** The numbers of the pull requests in a table. It reads the table itself: a search by role in many rows takes seconds. */
+const numbersOf = (name: string) =>
+  [...document.querySelectorAll(`table[aria-label="${name}"] tbody .pull-request > a`)]
+    .map((link) => Number(link.textContent.split('#')[1]))
+const placesOf = () =>
+  [...document.querySelectorAll('table[aria-label="Waiting"] tbody td:first-child')].map((cell) => cell.textContent)
+const titlesOf = async (name: string) => [...(await table(name)).querySelectorAll('th')]
+const sectionOf = async (name: string) => within((await table(name)).closest('section')!)
+const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, index) => first + index)
+/** Reviews with the numbers from 1. */
+const manyWaiting = (count: number) => range(1, count).map((number) => queueEntry({ id: number, number }))
+/** Failed reviews with the numbers from 1001. The first one is the newest. */
+const manyFailed = (count: number) => range(1, count).map((index) =>
+  failedEntry({ id: 1000 + index, number: 1000 + index, finished_at: ago({ hours: index }) }))
+
+// @scenario list-controls :: Sort the failed reviews
+test('the failed reviews are sorted by the time, the pull request and the attempts', async () => {
+  play('get', '/queue', [
+    failedEntry({ id: 1, repository: 'acme/docs-site', number: 71, attempts: 1, finished_at: ago({ days: 3 }) }),
+    failedEntry({ id: 2, repository: 'acme/ml-inference', number: 1005, attempts: 3, finished_at: ago({ hours: 5 }) }),
+    failedEntry({ id: 3, repository: 'acme/ml-inference', number: 905, attempts: 2, finished_at: ago({ days: 1 }) }),
+  ])
+  const { user } = openPage('/queue')
+  const titles = await titlesOf('Failed')
+  expect(titles.map((title) => title.querySelector('button')?.textContent))
+    .toEqual(['Pull request', undefined, 'Attempts', 'Failed', undefined])
+  expect(titles.map((title) => title.getAttribute('aria-sort'))).toEqual([null, null, null, 'descending', null])
+  expect(numbersOf('Failed')).toEqual([1005, 905, 71])
+
+  const press = async (title: number) => {
+    await user.click(titles[title]!.querySelector('button')!)
+    return numbersOf('Failed')
+  }
+  expect(await press(3)).toEqual([71, 905, 1005])
+  expect(titles[3]).toHaveAttribute('aria-sort', 'ascending')
+  expect(await press(0)).toEqual([71, 905, 1005])
+  expect(await press(0)).toEqual([1005, 905, 71])
+  expect(await press(2)).toEqual([1005, 905, 71])
+  expect(await press(2)).toEqual([71, 905, 1005])
+  expect(await press(3)).toEqual([1005, 905, 71])
+})
+
+// @scenario list-controls :: Waiting reviews are not sorted
+test('the waiting reviews stand in the order in which they start', async () => {
+  play('get', '/queue', [
+    queueEntry({ id: 1, number: 30, queued_at: ago({ minutes: 5 }) }),
+    queueEntry({ id: 2, number: 10, queued_at: ago({ minutes: 9 }), attempts: 2 }),
+    queueEntry({ id: 3, number: 20, queued_at: ago({ minutes: 1 }), attempts: 1 }),
+  ])
+  openPage('/queue')
+  const titles = await titlesOf('Waiting')
+  expect(titles.map((title) => title.textContent)).toEqual(['Place', 'Pull request', 'Starts', 'Attempts', 'Came in', ''])
+  for (const title of titles) {
+    expect(title.querySelector('button')).toBeNull()
+    expect(title).not.toHaveAttribute('aria-sort')
+  }
+  expect(screen.queryByLabelText('Sort by')).not.toBeInTheDocument()
+  expect(numbersOf('Waiting')).toEqual([30, 10, 20])
+  expect(placesOf()).toEqual(['1', '2', '3'])
+})
+
+// @scenario list-controls :: List of the waiting reviews with two pages
+test('"Move to front" on page 2 of the waiting reviews makes the review the first one', async () => {
+  let queue = manyWaiting(55)
+  play('get', '/queue', () => queue)
+  const sent = play('post', '/reviews/:id/move-to-front', () => {
+    const moved = queue[50]!
+    queue = [moved, ...queue.filter((review) => review !== moved)]
+    return moved
+  })
+  const { user } = openPage('/queue')
+  const waiting = await sectionOf('Waiting')
+  expect(placesOf()).toEqual(range(1, 50).map(String))
+  await user.click(waiting.getByText('Next'))
+  expect(waiting.getByText('51–55 of 55')).toBeVisible()
+  expect(placesOf()).toEqual(['51', '52', '53', '54', '55'])
+  expect(numbersOf('Waiting')).toEqual([51, 52, 53, 54, 55])
+
+  await user.click(waiting.getAllByText('Move to front')[0]!)
+  await waitFor(() => expect(numbersOf('Waiting')).toEqual([50, 52, 53, 54, 55]))
+  expect(sent.map(({ path }) => path)).toEqual(['/reviews/51/move-to-front'])
+  await user.click(waiting.getByText('Previous'))
+  expect(numbersOf('Waiting')).toEqual([51, ...range(1, 49)])
+  expect(placesOf()[0]).toBe('1')
+})
+
+// @scenario list-controls :: Pages of the failed reviews
+test('the failed reviews have their own pages', async () => {
+  play('get', '/queue', [...manyWaiting(55), ...manyFailed(60)])
+  const { user } = openPage('/queue')
+  const [waiting, failed] = [await sectionOf('Waiting'), await sectionOf('Failed')]
+  expect(failed.getByText('1–50 of 60')).toBeVisible()
+  expect(numbersOf('Failed')).toEqual(range(1001, 1050))
+  await user.click(failed.getByText('Next'))
+  expect(failed.getByText('51–60 of 60')).toBeVisible()
+  expect(numbersOf('Failed')).toEqual(range(1051, 1060))
+  expect(waiting.getByText('1–50 of 55')).toBeVisible()
+  expect(numbersOf('Waiting')).toEqual(range(1, 50))
 })

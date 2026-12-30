@@ -18,5 +18,35 @@
 
 .review-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 16px; }
 .card.review-part { gap: 10px; }
+.review-marks { flex-wrap: wrap; } /* the confidence goes below the badges when it has no place beside them */
 .review-confidence { flex: none; }
 .review-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+
+.review-history {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 16px 20px;
+  list-style: none;
+}
+.review-history a {
+  display: grid;
+  gap: 8px;
+  height: 100%;
+  padding: 12px 14px;
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.review-history a:hover { border-color: var(--edge); text-decoration: none; }
+.review-history a[aria-current] { background: var(--selected); border-color: var(--primary); }
+
+.notice.review-earlier { color: var(--on-info-container); background: var(--info-container); border-color: var(--primary); }
+
+.review-change { white-space: nowrap; }
+
+@media (max-width: 420px) {
+  .review-history { padding: 16px; }
+}
