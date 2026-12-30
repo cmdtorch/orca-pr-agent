@@ -1,0 +1,18 @@
+{
+  "artifacts": {
+    "proposal": {
+      "hash": "8bfc0a7917440065e24e70cfe623b6767ff23e3ac1a6212ee1a92813f54c18cd",
+      "rounds": {
+        "Main": "1576324b2c6fdd88f71084ab9a13abc34abfdeb8764573ac156fa3a2e2e0b33d"
+      },
+      "answers": {
+        "Q1": "f90dd34075238460ed8f1dd84e943b76a7b0b9548e720c4db33a75d4af6a1674",
+        "Q2": "5b18ce54d32635388741dea97eec11c5b1aa8cd4d7c187aeea7fa15a890c2d0d",
+        "Q3": "6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+        "Q4": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+        "Q5": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd"
+      },
+      "revision": 1
+    }
+  }
+}

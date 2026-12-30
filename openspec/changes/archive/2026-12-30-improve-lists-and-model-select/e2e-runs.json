@@ -1,0 +1,1224 @@
+{
+  "runs": [
+    {
+      "at": "2026-12-30T11:39:47.218Z",
+      "retries": 0,
+      "durationMs": 58568,
+      "playwrightMs": 57082,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "two reviews of a pull request are one row",
+          "line": 79,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "One row for a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3357
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the last of four reviews shows the history",
+          "line": 107,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "History of a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5550
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the way back from an earlier review keeps the filters",
+          "line": 133,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Back to the list from an earlier review"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3120
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the search finds a pull request of page 2",
+          "line": 163,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Search over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1394
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "failed",
+          "durationMs": 16378
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "a team lead enters the exact name of a model",
+          "line": 186,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Exact name of a model"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1383
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "a02cbe1a650ce27534481749da03360372a45db925a8cb3634bd0c5deb6716ae",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:40:33.100Z",
+      "retries": 0,
+      "durationMs": 33054,
+      "playwrightMs": 31095,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1542
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:40:54.973Z",
+      "retries": 0,
+      "durationMs": 21720,
+      "playwrightMs": 20097,
+      "tests": [
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 01-reviews",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 958
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 02-review-history",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 977
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 03-review-earlier",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1000
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 04-pull-requests",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1519
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 05-repositories",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 735
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 06-log",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 787
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 07-accounts",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 747
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 08-settings-model",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 799
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 09-queue",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 800
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 10-overview",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 901
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 11-subscription",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 769
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 12-reviews-empty",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 776
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 13-reviews-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 880
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 14-review-history-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 642
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:41:35.372Z",
+      "retries": 0,
+      "durationMs": 40253,
+      "playwrightMs": 38569,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "two reviews of a pull request are one row",
+          "line": 79,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "One row for a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2950
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the last of four reviews shows the history",
+          "line": 107,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "History of a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5005
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the search finds a pull request of page 2",
+          "line": 163,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Search over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1710
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1262
+        },
+        {
+          "file": "e2e/queue.spec.ts",
+          "title": "the queue shows the used-up weekly limit",
+          "line": 184,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "subscription-limits",
+                "scenario": "Notice on the queue"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5181
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:41:56.058Z",
+      "retries": 0,
+      "durationMs": 20543,
+      "playwrightMs": 19026,
+      "tests": [
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 05-repositories",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 972
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 06-log",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 917
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 07-accounts",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 745
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 08-settings-model",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 903
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 05-reviews",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 877
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 06-review-done",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 850
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 07-review-failed",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 689
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 08-pull-requests",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 831
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 15-new-account",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1261
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 16-new-password",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 902
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 25-reviews-empty",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 748
+        },
+        {
+          "file": "e2e/screens.spec.ts",
+          "title": "image of 33-accounts-block",
+          "line": 101,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 838
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:43:18.212Z",
+      "retries": 0,
+      "durationMs": 42495,
+      "playwrightMs": 40890,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "two reviews of a pull request are one row",
+          "line": 79,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "One row for a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3104
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the last of four reviews shows the history",
+          "line": 107,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "History of a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5138
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the way back from an earlier review keeps the filters",
+          "line": 133,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Back to the list from an earlier review"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3171
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the search finds a pull request of page 2",
+          "line": 163,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Search over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1465
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1215
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "a team lead enters the exact name of a model",
+          "line": 186,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Exact name of a model"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1141
+        }
+      ],
+      "appState": "4eab38c885e0ddda7c1b43aecbd7ee29eee2c20071146cf3567d8580c6743fbf",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:45:23.809Z",
+      "retries": 0,
+      "durationMs": 24546,
+      "playwrightMs": 22995,
+      "tests": [
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 01-reviews",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1041
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 02-review-history",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1051
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 03-review-earlier",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1126
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 04-pull-requests",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1639
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 05-repositories",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 864
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 06-log",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 861
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 07-accounts",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 846
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 08-settings-model",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 874
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 09-queue",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 815
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 10-overview",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1004
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 11-subscription",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 871
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 12-reviews-empty",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 892
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 13-reviews-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 977
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 14-review-history-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 811
+        }
+      ],
+      "appState": "c8858e61de3ea12ba5bfaf6ae3e76f30e0a2615a227d64d41ebfb9c86eaf1053",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:47:15.141Z",
+      "retries": 0,
+      "durationMs": 21243,
+      "playwrightMs": 19622,
+      "tests": [
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 01-reviews",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1103
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 02-review-history",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1177
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 03-review-earlier",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1092
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 04-pull-requests",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 1691
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 05-repositories",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 757
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 06-log",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 797
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 07-accounts",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 775
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 08-settings-model",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 856
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 09-queue",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 774
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 10-overview",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 916
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 11-subscription",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 826
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 12-reviews-empty",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 699
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 13-reviews-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 720
+        },
+        {
+          "file": "e2e/lists-screens.spec.ts",
+          "title": "image of 14-review-history-mobile",
+          "line": 48,
+          "refs": {
+            "scenarios": []
+          },
+          "status": "passed",
+          "durationMs": 577
+        }
+      ],
+      "appState": "e6f2a54be82a466358bce1153b4cf6c643a2bc1df73c4f3c25cbecd3fa89e60e",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T11:49:51.493Z",
+      "retries": 0,
+      "durationMs": 42104,
+      "playwrightMs": 40412,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "two reviews of a pull request are one row",
+          "line": 79,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "One row for a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3180
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the last of four reviews shows the history",
+          "line": 107,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "History of a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 5231
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the way back from an earlier review keeps the filters",
+          "line": 133,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Back to the list from an earlier review"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3312
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the search finds a pull request of page 2",
+          "line": 163,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Search over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1648
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1280
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "a team lead enters the exact name of a model",
+          "line": 186,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Exact name of a model"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1193
+        }
+      ],
+      "appState": "e6f2a54be82a466358bce1153b4cf6c643a2bc1df73c4f3c25cbecd3fa89e60e",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    },
+    {
+      "at": "2026-12-30T12:08:51.587Z",
+      "retries": 0,
+      "durationMs": 38587,
+      "playwrightMs": 37010,
+      "tests": [
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "two reviews of a pull request are one row",
+          "line": 79,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "One row for a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 2846
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the last of four reviews shows the history",
+          "line": 107,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "History of a pull request"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 4936
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the way back from an earlier review keeps the filters",
+          "line": 133,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "review-pages",
+                "scenario": "Back to the list from an earlier review"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 3042
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the search finds a pull request of page 2",
+          "line": 163,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Search over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1570
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "the sorting brings the most tokens from page 2 to the top",
+          "line": 174,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "list-controls",
+                "scenario": "Sort over all pages"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1229
+        },
+        {
+          "file": "e2e/lists.spec.ts",
+          "title": "a team lead enters the exact name of a model",
+          "line": 186,
+          "refs": {
+            "scenarios": [
+              {
+                "capability": "management-pages",
+                "scenario": "Exact name of a model"
+              }
+            ]
+          },
+          "status": "passed",
+          "durationMs": 1108
+        }
+      ],
+      "appState": "87172e8d1e67333ea238d466e305bfe8a3899afe29caf1d4ed47181d4a23a3ad",
+      "testFiles": {
+        "e2e/lists-screens.spec.ts": "b9b1dfc36893bd2c9ffa8389acb367a4158232ad8ee9d63582af4013b8cf9c66",
+        "e2e/lists.spec.ts": "cff56ffc797d27487be9aaf6ef817de43be571a3bfef47dab633ff191df975e6",
+        "e2e/management.spec.ts": "e34d118842d250ad402be360c5974350819654571b2a70bd119c2fb00dbf66c9",
+        "e2e/package-lock.json": "2b5c72fe32667c8c2d2a3096a64d0097a046612b2713c2db1e17d5ed860e6443",
+        "e2e/package.json": "5797a236efdafcfb5d380ba1349206209ebceebd05bdaa928a236b9b6471a51b",
+        "e2e/playwright.config.ts": "93aae52c83d28653357481cd486b2df6689d989c7b2a7a4234204983a8fa269a",
+        "e2e/queue.spec.ts": "ffc2418006113fbb2db6cc6569449535fc701732d9ee6d7ee46f39b5ea9f5146",
+        "e2e/screen-images.ts": "8a9759c608690e1a961e76cae4352d0f3c9edf046337fb14ed88d35ea86fedcc",
+        "e2e/screens-data.ts": "feb8d0eb52c57f89c5d7e8f1924862cd17515a49c6484b48dcb48e97055e3007",
+        "e2e/screens.spec.ts": "68fc1e463767818e2259921cff3c7366d4ee13b86888992e81ae980605dc2da0",
+        "e2e/session.spec.ts": "1359989b72f0810ca5259d237809e3a24f13b2ebfa2db7b9cad1be11a1155d2c",
+        "e2e/support.ts": "d8e1d48517100d7be2ad8106539502993f13add3b78cbfdb42fb1933cb72282f"
+      }
+    }
+  ]
+}
